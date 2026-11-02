@@ -123,19 +123,25 @@ def vector_to_array(col: str):
 
 def score_batch(batch: DataFrame, model) -> DataFrame:
     """batch ma kolumny z agregacji okna plus risk, level, reason. zwraca ten sam zestaw wierszy
-    z dodatkowa kolumna delay_prob (null, gdy brakuje ktorejs cechy modelu)."""
+    z dodatkowa kolumna delay_prob (null, gdy brakuje ktorejs cechy modelu).
+    bez join, bo samo-zlaczenie wyniku modelu z wejsciem konfliktuje atrybuty w foreachBatch."""
+    from functools import reduce
+
     feat = (add_time_features(batch)
-            .withColumn("ws", F.col("window.start"))
             .withColumn("temperature_2m", F.col("temp"))
             .withColumn("wind_speed_10m", F.col("wind"))
             .withColumn("wind_gusts_10m", F.col("gust"))
             .withColumn("precipitation", F.col("precip"))
             .withColumn("cloud_cover", F.col("cloud")))
-    complete = feat.dropna(subset=MODEL_FEATURES)
-    pred = model.transform(complete.select("airport", "ws", *MODEL_FEATURES[1:]))
-    prob = pred.select("airport", "ws",
-                       F.round(vector_to_array("probability")[1], 3).alias("delay_prob"))
-    return feat.join(prob, ["airport", "ws"], "left")
+    complete = reduce(lambda a, b: a & b, [F.col(c).isNotNull() for c in MODEL_FEATURES])
+    feat = feat.withColumn("features_ok", complete)
+    # brakujace wartosci wypelniamy tylko po to, zeby model nie wyrzucil wiersza
+    for c in MODEL_FEATURES[1:]:
+        feat = feat.withColumn(c, F.coalesce(F.col(c), F.lit(0.0)))
+    pred = model.transform(feat)
+    return pred.withColumn(
+        "delay_prob",
+        F.when(F.col("features_ok"), F.round(vector_to_array("probability")[1], 3)))
 
 
 def to_alert_json(df: DataFrame) -> DataFrame:

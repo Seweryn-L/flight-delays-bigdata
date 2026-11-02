@@ -47,7 +47,7 @@ spark-submit --master spark://n1:7077 --total-executor-cores 12 --executor-cores
 
 ## Parametry i decyzje
 
-Etykieta to `DEPARTURE_DELAY > 15`. Loty odwołane wypadają. Cechy, w tej kolejności: lotnisko, godzina, dzień tygodnia, miesiąc, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `precipitation`, `cloud_cover`. Bez przewoźnika i bez kolumn `*_DELAY`, `ARRIVAL_*` oraz `DEPARTURE_TIME`. Widzialności nie ma, bo nie wchodzi do wersji 1.
+Etykieta w pipeline to kolumna `delayed` (`DEPARTURE_DELAY > 15`). Loty odwołane wypadają. Zatwierdzona kolejność w `contracts/features.json`: `airport`, `hour`, `day_of_week`, `month`, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `precipitation`, `cloud_cover`. Bez przewoźnika i bez kolumn `*_DELAY`, `ARRIVAL_*` oraz `DEPARTURE_TIME`. Widzialności nie ma. Numery lotnisk z października 2015 są w `contracts/airports.json` jako `bts_id`.
 
 Godzina odlotu to `SCHEDULED_DEPARTURE // 100`. Pogoda ma `timezone=auto`, więc jest w czasie lokalnym lotniska. Podział jest czasowy: trening styczeń–wrzesień, test październik–grudzień. Udział klasy „opóźniony” to około 20,8 procent, więc `GBTClassifier` dostaje `weightCol`. `StringIndexer` lotniska jest wewnątrz `PipelineModel`, razem z one-hot, więc strumień podaje surowy kod `ATL`.
 

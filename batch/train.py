@@ -101,7 +101,9 @@ def to_spark_path(path: str) -> str:
 
 def load_contract(features_path: str, airports_path: str) -> tuple[dict, list[str], dict[str, str]]:
     features = json.loads(Path(features_path).read_text(encoding="utf-8"))
-    names = [item["name"] for item in features["features"]]
+    names = []
+    for item in features["features"]:
+        names.append(item["name"] if isinstance(item, dict) else item)
     expected = [
         "airport",
         "hour",
@@ -116,7 +118,8 @@ def load_contract(features_path: str, airports_path: str) -> tuple[dict, list[st
     if names != expected:
         raise SystemExit(f"contracts/features.json ma inną kolejność niż zamrożona: {names}")
     airports = json.loads(Path(airports_path).read_text(encoding="utf-8"))
-    id_to_iata = {item["bts_id"]: item["iata"] for item in airports["airports"]}
+    rows = airports if isinstance(airports, list) else airports["airports"]
+    id_to_iata = {str(item["bts_id"]): item["iata"] for item in rows}
     return features, names, id_to_iata
 
 

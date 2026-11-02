@@ -1,0 +1,97 @@
+{
+  "test_rows": 306756,
+  "test_positive_rate": 0.1634849848087731,
+  "train_negative": 744268,
+  "train_positive": 195001,
+  "overall_auc": 0.6307755110466514,
+  "per_airport_auc": {
+    "ATL": {
+      "auc": 0.6352929517477529,
+      "rows": 94150,
+      "positive_rate": 0.14484333510355815
+    },
+    "ORD": {
+      "auc": 0.6072907750827944,
+      "rows": 77580,
+      "positive_rate": 0.1697602474864656
+    },
+    "DFW": {
+      "auc": 0.6158000083966872,
+      "rows": 59999,
+      "positive_rate": 0.16408606810113502
+    },
+    "JFK": {
+      "auc": 0.6890035651384507,
+      "rows": 24162,
+      "positive_rate": 0.17850343514609718
+    },
+    "LAX": {
+      "auc": 0.6162338309770272,
+      "rows": 50865,
+      "positive_rate": 0.18057603460139585
+    }
+  },
+  "threshold_0_5": {
+    "threshold": 0.5,
+    "precision": 0.2939848595403138,
+    "recall": 0.2570887337986042,
+    "f1": 0.2743016403208306
+  },
+  "best_threshold_f1": {
+    "threshold": 0.384,
+    "precision": 0.2225950782997763,
+    "recall": 0.5872781655034895,
+    "f1": 0.32282886299613067,
+    "tp": 29452,
+    "fp": 102860,
+    "fn": 20698
+  },
+  "ablation_auc": {
+    "full": 0.6307755110466514,
+    "calendar_only": 0.5694678885100231,
+    "drop_temperature_2m": 0.6111025808182182,
+    "drop_wind_speed_10m": 0.6246636340947926,
+    "drop_wind_gusts_10m": 0.6222653762289352,
+    "drop_precipitation": 0.6166253714247547,
+    "drop_cloud_cover": 0.6220648631022513
+  },
+  "feature_importance_grouped": [
+    [
+      "month",
+      0.20454161933309775
+    ],
+    [
+      "hour",
+      0.1865057083804993
+    ],
+    [
+      "airport",
+      0.15236792668063381
+    ],
+    [
+      "temperature_2m",
+      0.1329453102578128
+    ],
+    [
+      "day_of_week",
+      0.10034271932267047
+    ],
+    [
+      "cloud_cover",
+      0.09183678072960265
+    ],
+    [
+      "precipitation",
+      0.04725128038197069
+    ],
+    [
+      "wind_speed_10m",
+      0.042111635423046266
+    ],
+    [
+      "wind_gusts_10m",
+      0.042097019490666264
+    ]
+  ],
+  "weather_auc_delta_vs_calendar": 0.06130762253662836
+}

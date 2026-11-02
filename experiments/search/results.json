@@ -1,0 +1,179 @@
+{
+  "flights": "D:\\studia\\studia_4.1\\RPBD\\data\\raw\\flights\\flights.parquet",
+  "weather": "D:\\studia\\studia_4.1\\RPBD\\data\\raw\\weather\\weather_hourly.csv",
+  "joined_rows_before_sample": 1246025,
+  "sample_rows": 99626,
+  "sample_fraction_by_month": 0.08025521157280151,
+  "month_counts_sample": {
+    "6": 8653,
+    "5": 8603,
+    "1": 8019,
+    "3": 8523,
+    "7": 9135,
+    "2": 6941,
+    "4": 8276,
+    "12": 8099,
+    "9": 8287,
+    "10": 8405,
+    "11": 7819,
+    "8": 8866
+  },
+  "train_months": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "test_months": [
+    10,
+    11,
+    12
+  ],
+  "test_rows": 24323,
+  "feature_order": [
+    "airport",
+    "hour",
+    "day_of_week",
+    "month",
+    "temperature_2m",
+    "wind_speed_10m",
+    "wind_gusts_10m",
+    "precipitation",
+    "cloud_cover"
+  ],
+  "results": [
+    {
+      "model": "gbt_d3_i50",
+      "class_weights": false,
+      "auc": 0.6289472666744144,
+      "f1_at_0_5": 0.03105288694808345,
+      "f1_best": 0.32053535216979856,
+      "best_threshold": 0.15
+    },
+    {
+      "model": "gbt_d3_i50_w",
+      "class_weights": true,
+      "auc": 0.6261863097105624,
+      "f1_at_0_5": 0.24317069319437865,
+      "f1_best": 0.31866151866151865,
+      "best_threshold": 0.37
+    },
+    {
+      "model": "gbt_d3_i20",
+      "class_weights": false,
+      "auc": 0.6240354830461673,
+      "f1_at_0_5": 0.01527469820152747,
+      "f1_best": 0.31620421753607103,
+      "best_threshold": 0.15
+    },
+    {
+      "model": "gbt_d5_i20",
+      "class_weights": false,
+      "auc": 0.6186497115030812,
+      "f1_at_0_5": 0.05106582337784024,
+      "f1_best": 0.3130227001194743,
+      "best_threshold": 0.15
+    },
+    {
+      "model": "lr_l2",
+      "class_weights": false,
+      "auc": 0.6176382017391728,
+      "f1_at_0_5": 0.041666666666666664,
+      "f1_best": 0.31362868650123427,
+      "best_threshold": 0.22
+    },
+    {
+      "model": "gbt_d3_i20_w",
+      "class_weights": true,
+      "auc": 0.6174939520475214,
+      "f1_at_0_5": 0.24860735317523475,
+      "f1_best": 0.3114035087719298,
+      "best_threshold": 0.38
+    },
+    {
+      "model": "lr_l2_w",
+      "class_weights": true,
+      "auc": 0.6174579312084401,
+      "f1_at_0_5": 0.3123842449685146,
+      "f1_best": 0.3128245067497403,
+      "best_threshold": 0.51
+    },
+    {
+      "model": "gbt_d5_i50",
+      "class_weights": false,
+      "auc": 0.6149919175816589,
+      "f1_at_0_5": 0.07490974729241877,
+      "f1_best": 0.31268902038132806,
+      "best_threshold": 0.14
+    },
+    {
+      "model": "gbt_d5_i20_w",
+      "class_weights": true,
+      "auc": 0.6142266149040988,
+      "f1_at_0_5": 0.24256292906178487,
+      "f1_best": 0.31084095471782286,
+      "best_threshold": 0.33
+    },
+    {
+      "model": "rf_d12_t50",
+      "class_weights": false,
+      "auc": 0.6132821382768495,
+      "f1_at_0_5": 0.02852308436064781,
+      "f1_best": 0.31042965844727954,
+      "best_threshold": 0.16
+    },
+    {
+      "model": "gbt_d5_i50_w",
+      "class_weights": true,
+      "auc": 0.6085011866238993,
+      "f1_at_0_5": 0.26315092089572023,
+      "f1_best": 0.30975889781859933,
+      "best_threshold": 0.34
+    },
+    {
+      "model": "rf_d12_t50_w",
+      "class_weights": true,
+      "auc": 0.6015248365995681,
+      "f1_at_0_5": 0.1764598206113857,
+      "f1_best": 0.3073808422026839,
+      "best_threshold": 0.31
+    },
+    {
+      "model": "gbt_d8_i20_w",
+      "class_weights": true,
+      "auc": 0.5888799881007407,
+      "f1_at_0_5": 0.2597175353080865,
+      "f1_best": 0.29915738975336736,
+      "best_threshold": 0.33
+    },
+    {
+      "model": "gbt_d8_i50_w",
+      "class_weights": true,
+      "auc": 0.5839223883308399,
+      "f1_at_0_5": 0.2518223989396952,
+      "f1_best": 0.2955608151013104,
+      "best_threshold": 0.29
+    },
+    {
+      "model": "gbt_d8_i20",
+      "class_weights": false,
+      "auc": 0.5769086128580015,
+      "f1_at_0_5": 0.10723437808003154,
+      "f1_best": 0.2981842787865118,
+      "best_threshold": 0.14
+    },
+    {
+      "model": "gbt_d8_i50",
+      "class_weights": false,
+      "auc": 0.5724286850223989,
+      "f1_at_0_5": 0.12256880733944953,
+      "f1_best": 0.29334176529045086,
+      "best_threshold": 0.1
+    }
+  ]
+}

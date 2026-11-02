@@ -47,8 +47,8 @@ def topic_names(prod):
     """Tematy: produkcyjne albo testowe z prefiksem osoby (dev-c-), zgodnie z instrukcja."""
     if prod:
         return {"opensky": "opensky.states", "weather": "weather.current"}
-    return {"opensky": os.getenv("TOPIC_OPENSKY", "dev-c-opensky"),
-            "weather": os.getenv("TOPIC_WEATHER", "dev-c-weather")}
+    return {"opensky": os.getenv("TOPIC_OPENSKY", "dev-c-opensky.states"),
+            "weather": os.getenv("TOPIC_WEATHER", "dev-c-weather.current")}
 
 
 class Sink:

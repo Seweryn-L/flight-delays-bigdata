@@ -4,7 +4,7 @@ Wiadomość na czat, po zapisie modelu: model w /models
 
 ## Co zrobiłem
 
-Zamroziłem złącza z sekcji 3 instrukcji w `contracts/features.json`, `contracts/airports.json` i `contracts/topics.json`. Pobrałem pogodę godzinową Open-Meteo za 2015 rok dla ATL, ORD, DFW, JFK i LAX oraz zbiór lotów DOT 2015 (ten sam zestaw kolumn co Kaggle `usdot/flight-delays`, 5 819 079 wierszy). Kaggle wymaga logowania, więc plik jest kopią Parquet z Hugging Face `hsanchezp/us-dot-flight-delays-2015`.
+Zamroziłem złącza z sekcji 3 instrukcji w `contracts/features.json`, `contracts/airports.json` i `contracts/topics.md`. Pobrałem pogodę godzinową Open-Meteo za 2015 rok dla ATL, ORD, DFW, JFK i LAX oraz zbiór lotów DOT 2015 (ten sam zestaw kolumn co Kaggle `usdot/flight-delays`, 5 819 079 wierszy). Kaggle wymaga logowania, więc plik jest kopią Parquet z Hugging Face `hsanchezp/us-dot-flight-delays-2015`.
 
 `batch/train.py` mapuje numeryczne kody lotnisk z października 2015 z powrotem na IATA, łączy odloty z pogodą po lotnisku i godzinie lokalnej, uczy `GBTClassifier` i zapisuje normy dla osoby C. Model na klastrze leży w `/models/delay_gbt`. Zjoinowane loty są w `/data/curated/flights_weather`, normy w `/data/curated/baseline`.
 
@@ -97,7 +97,8 @@ Na klastrze, gdy Kafka stoi, w `.env` albo w środowisku:
 ```text
 KAFKA_BOOTSTRAP_SERVERS=n1:9092
 KAFKA_GROUP_ID=dev-b-agent
+TOPIC_PREFIX=          # np. dev-c- do testow na tematach testowych, pusty = produkcja
 LLM_API_KEY=...
 ```
 
-Grupa konsumenta ma prefiks `dev-b-` i nie commituje offsetów. Interfejs dla karty dashboardu: `agent.ask(question) -> str`.
+Grupa konsumenta ma prefiks `dev-b-` i nie commituje offsetów. Odczyt Kafki idzie przez `confluent-kafka` (`kafka-python 2.0.2` nie działa z Pythonem 3.12 na n1), a gdy go nie ma, przez `kafka-python`. Interfejs dla karty dashboardu: `agent.ask(question) -> str`.

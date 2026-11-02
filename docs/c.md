@@ -19,13 +19,22 @@ a tematy produkcyjne utworzone przez A (`opensky.states`, `weather.current`, `an
    w formacie `{"clientId": "...", "clientSecret": "..."}` albo plik `~/os-c/.env` ze zmiennymi
    `OPENSKY_CLIENT_ID` i `OPENSKY_CLIENT_SECRET` (wzor: `producers/.env.example`).
    Bez nich producent odpytuje OpenSky anonimowo (male limity wspolne dla adresu uczelni: tylko do testow).
-3. Start na tematach testowych (`dev-c-opensky`, `dev-c-weather`, `dev-c-anomalies`; A lub C tworzy je wczesniej):
+3. Start na tematach testowych (`dev-c-opensky.states`, `dev-c-weather.current`, `dev-c-anomalies`; A lub C tworzy je wczesniej):
    `producers/n4_start.sh dev`
 4. Sprawdzenie: `producers/n4_status.sh` oraz podglad tematu
-   `kafka-console-consumer.sh --bootstrap-server n1:9092 --topic dev-c-opensky --max-messages 5`.
+   `kafka-console-consumer.sh --bootstrap-server n1:9092 --topic dev-c-opensky.states --max-messages 5`.
    W logu producenta maja byc linie `ATL: NN samolotow` ... `LAX: NN samolotow` co 2 minuty i `pogoda ok` co 15.
 5. Po poprawnym podgladzie przelaczenie na produkcje: `producers/n4_stop.sh && producers/n4_start.sh prod`.
 6. Zatrzymanie: `producers/n4_stop.sh`. Podglad na zywo: `tmux attach -t c-producer` (wyjscie: Ctrl+B, potem D).
+
+### Test calego lancucha C -> A -> D na tematach testowych
+Nazwy tematow testowych C sa takie, jak oczekuje strumien A (`<prefiks>opensky.states`, `<prefiks>weather.current`),
+wiec caly przeplyw dziala z jednym prefiksem `dev-c-`:
+1. A tworzy tematy `dev-c-opensky.states`, `dev-c-weather.current`, `dev-c-anomalies` i `dev-c-alerts`.
+2. C (n4): `producers/n4_start.sh dev` (producent i detektor).
+3. A (n1): `streaming/risk.py --prefix dev-c- --checkpoint hdfs://n1:9000/dev/c/ckpt-1` (zapis do `dev-c-alerts`).
+4. D (n5): `dashboard/start.sh dev-c-` (czyta `dev-c-alerts`, `dev-c-anomalies`, `dev-c-weather.current`).
+Pierwszy alert pojawia sie do 15 min po starcie (pogoda przychodzi co 15 min, strumien czyta od biezacego miejsca).
 
 Skrypt sam tworzy `.venv`, instaluje zaleznosci (`requests`, `python-dotenv`, `confluent-kafka`), uruchamia dwie
 sesje tmux (`c-producer`, `c-anomalies`) i zapisuje logi do `out/`. Normy od B (`/data/curated/baseline`) pobiera

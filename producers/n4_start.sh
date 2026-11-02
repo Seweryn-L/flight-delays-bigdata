@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start producenta i detektora anomalii (osoba C) w dwoch sesjach tmux. Uruchamiac na n4 z katalogu repo:
-#   producers/n4_start.sh dev     # tematy testowe dev-c-opensky, dev-c-weather, dev-c-anomalies (domyslnie)
+#   producers/n4_start.sh dev     # tematy testowe dev-c-opensky.states, dev-c-weather.current, dev-c-anomalies (domyslnie)
 #   producers/n4_start.sh prod    # tematy produkcyjne: opensky.states, weather.current, anomalies
 # Zmienne opcjonalne: KAFKA_BOOTSTRAP (domyslnie n1:9092,n2:9092,n3:9092), BASELINE (plik norm B).
 set -euo pipefail

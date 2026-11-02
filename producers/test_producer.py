@@ -152,9 +152,9 @@ class KafkaSink(unittest.TestCase):
     def test_dev_topics_by_default_with_keys_from_contract(self):
         p = self._run(["--sink", "kafka"])
         topics = {t for t, _, _ in p.sent}
-        self.assertEqual(topics, {"dev-c-opensky", "dev-c-weather"})
+        self.assertEqual(topics, {"dev-c-opensky.states", "dev-c-weather.current"})
         for t, key, m in p.sent:
-            if t == "dev-c-opensky":
+            if t == "dev-c-opensky.states":
                 self.assertEqual(key, m["icao24"])               # klucz opensky.states = icao24
             else:
                 self.assertEqual(key, m["airport"])              # klucz weather.current = airport

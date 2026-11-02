@@ -285,7 +285,7 @@ def topic_names(prod):
     """(wejscie samoloty, wejscie pogoda, wyjscie anomalie, group.id). Testy na tematach dev-c-*."""
     if prod:
         return "opensky.states", "weather.current", "anomalies", "c-anomalies"
-    return (os.getenv("TOPIC_IN", "dev-c-opensky"), os.getenv("TOPIC_WEATHER_IN", "dev-c-weather"),
+    return (os.getenv("TOPIC_IN", "dev-c-opensky.states"), os.getenv("TOPIC_WEATHER_IN", "dev-c-weather.current"),
             os.getenv("TOPIC_ANOMALIES", "dev-c-anomalies"), os.getenv("GROUP_ID", "dev-c-anomalies"))
 
 

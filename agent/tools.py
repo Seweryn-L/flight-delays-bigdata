@@ -27,7 +27,64 @@ def _rows_from_jsonl(topic: str) -> list[dict]:
     return rows
 
 
+def _prefix() -> str:
+    # np. dev-c- do testow, pusty = tematy produkcyjne
+    return os.environ.get("TOPIC_PREFIX", "").strip()
+
+
 def _rows_from_kafka(topic: str, limit: int = 400) -> list[dict]:
+    try:
+        import confluent_kafka  # noqa: F401
+    except ImportError:
+        return _rows_from_kafka_python(_prefix() + topic, limit)
+    return _rows_from_confluent(_prefix() + topic, limit)
+
+
+def _rows_from_confluent(topic: str, limit: int) -> list[dict]:
+    # confluent-kafka dziala z pythonem 3.12 na n1, kafka-python 2.0.2 nie
+    from confluent_kafka import Consumer, TopicPartition
+
+    consumer = Consumer({"bootstrap.servers": _bootstrap(),
+                         "group.id": os.environ.get("KAFKA_GROUP_ID", "dev-b-agent"),
+                         "enable.auto.commit": False})
+    try:
+        meta = consumer.list_topics(topic, timeout=5)
+        info = meta.topics.get(topic)
+        if info is None or info.error is not None:
+            return []
+        assigned, ends = [], {}
+        for number in sorted(info.partitions):
+            low, high = consumer.get_watermark_offsets(TopicPartition(topic, number), timeout=5)
+            if high > low:
+                assigned.append(TopicPartition(topic, number, max(low, high - limit)))
+                ends[number] = high
+        if not assigned:
+            return []
+        consumer.assign(assigned)
+        rows, done, idle = [], set(), 0
+        while len(done) < len(ends) and idle < 3:
+            messages = consumer.consume(500, timeout=1.0)
+            if not messages:
+                idle += 1
+                continue
+            idle = 0
+            for message in messages:
+                if message.error():
+                    continue
+                try:
+                    value = json.loads(message.value())
+                except (TypeError, ValueError):
+                    value = None
+                if isinstance(value, dict):
+                    rows.append(value)
+                if message.offset() + 1 >= ends[message.partition()]:
+                    done.add(message.partition())
+        return rows
+    finally:
+        consumer.close()
+
+
+def _rows_from_kafka_python(topic: str, limit: int = 400) -> list[dict]:
     from kafka import KafkaConsumer, TopicPartition
 
     servers = [item.strip() for item in _bootstrap().split(",") if item.strip()]

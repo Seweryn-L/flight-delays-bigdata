@@ -316,10 +316,10 @@ class KafkaMode(unittest.TestCase):
         return cons, prodcr, saved
 
     def test_reads_both_topics_and_publishes_anomalies(self):
-        wx = FakeMsg("dev-c-weather", {"ts": 900, "airport": "ATL", "wind_gusts_10m": 55.0, "precipitation": 0.0})
-        states = [FakeMsg("dev-c-opensky", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
+        wx = FakeMsg("dev-c-weather.current", {"ts": 900, "airport": "ATL", "wind_gusts_10m": 55.0, "precipitation": 0.0})
+        states = [FakeMsg("dev-c-opensky.states", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
         cons, prodcr, saved = self._run([wx, *states])
-        self.assertEqual(cons.subscribed, ["dev-c-opensky", "dev-c-weather"])
+        self.assertEqual(cons.subscribed, ["dev-c-opensky.states", "dev-c-weather.current"])
         self.assertEqual([(t, k) for t, k, _ in prodcr.sent], [("dev-c-anomalies", "ATL")])
         self.assertIn("porywy", prodcr.sent[0][2]["detail"])
         self.assertTrue(prodcr.flushed and cons.closed and saved)
@@ -331,9 +331,9 @@ class KafkaMode(unittest.TestCase):
         self.assertEqual(prodcr.sent[0][0], "anomalies")
 
     def test_bad_messages_do_not_stop_the_detector(self):
-        bad = [FakeMsg("dev-c-opensky", b"nie json"), FakeMsg("dev-c-opensky", None),
-               FakeMsg("dev-c-opensky", {}, err="blad brokera")]
-        good = [FakeMsg("dev-c-opensky", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
+        bad = [FakeMsg("dev-c-opensky.states", b"nie json"), FakeMsg("dev-c-opensky.states", None),
+               FakeMsg("dev-c-opensky.states", {}, err="blad brokera")]
+        good = [FakeMsg("dev-c-opensky.states", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
         _, prodcr, _ = self._run(bad[:1] + [bad[2]] + good)
         self.assertEqual(len(prodcr.sent), 1)
 

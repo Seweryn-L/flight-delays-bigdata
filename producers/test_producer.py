@@ -1,7 +1,8 @@
-"""Testy producenta bez sieci (odpowiedzi API sa symulowane): python -m unittest producers.test_producer"""
+"""Testy producenta bez sieci (odpowiedzi API i Kafka sa symulowane): python -m unittest producers.test_producer"""
 import json
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,9 +15,10 @@ SCHEMAS = json.loads((Path(__file__).parent.parent / "contracts" / "schemas.json
 
 
 class FakeResp:
-    def __init__(self, status=200, payload=None):
+    def __init__(self, status=200, payload=None, headers=None):
         self.status_code = status
         self._p = payload or {}
+        self.headers = headers or {}
 
     def json(self):
         return self._p
@@ -47,14 +49,31 @@ class Parsing(unittest.TestCase):
         self.assertEqual(set(m), set(SCHEMAS["weather.current"]))
 
 
+class RateLimit(unittest.TestCase):
+    def test_retry_after_header_is_honored(self):
+        r = FakeResp(429, headers={"X-Rate-Limit-Retry-After-Seconds": "900"})
+        self.assertEqual(producer.retry_after(r, 120), 900)
+
+    def test_retry_after_is_capped(self):
+        r = FakeResp(429, headers={"Retry-After": "999999"})
+        self.assertEqual(producer.retry_after(r, 120), producer.MAX_BACKOFF)
+
+    def test_without_header_interval_doubles(self):
+        self.assertEqual(producer.retry_after(FakeResp(429), 120), 240)
+        self.assertEqual(producer.retry_after(FakeResp(429), 3000), producer.MAX_BACKOFF)
+
+    def test_garbage_header_falls_back_to_doubling(self):
+        self.assertEqual(producer.retry_after(FakeResp(429, headers={"Retry-After": "jutro"}), 120), 240)
+
+
 class ErrorHandling(unittest.TestCase):
-    def _run_once(self, fetch, weather=None):
+    def _run_once(self, fetch, argv=("producer.py", "--once")):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(producer, "OUT", Path(d)), \
                 mock.patch.object(producer.OpenSky, "fetch", fetch), \
                 mock.patch.object(producer.OpenSky, "headers", return_value={}), \
-                mock.patch.object(producer, "fetch_weather", weather or mock.Mock(side_effect=OSError("siec"))), \
-                mock.patch.object(sys, "argv", ["producer.py", "--once"]):
+                mock.patch.object(producer, "fetch_weather", mock.Mock(side_effect=OSError("siec"))), \
+                mock.patch.object(sys, "argv", list(argv)):
             producer.main()
             return {p.name: p.read_text() for p in Path(d).glob("*.jsonl")}
 
@@ -84,6 +103,100 @@ class ErrorHandling(unittest.TestCase):
         good = FakeResp(200, json.loads(SAMPLE.read_text()))
         out = self._run_once(mock.Mock(return_value=good))
         self.assertGreater(len(out["opensky.jsonl"].splitlines()), 0)
+
+
+class FakeKafkaProducer:
+    instances = []
+
+    def __init__(self, conf):
+        self.conf, self.sent, self.flushed, self.fail_once = conf, [], 0, False
+        FakeKafkaProducer.instances.append(self)
+
+    def produce(self, topic, key=None, value=None, on_delivery=None):
+        if self.fail_once:
+            self.fail_once = False
+            raise BufferError("kolejka pelna")
+        self.sent.append((topic, key, json.loads(value)))
+        if on_delivery:
+            on_delivery(None, None)
+
+    def poll(self, _t):
+        return 0
+
+    def flush(self, _t):
+        self.flushed += 1
+
+
+def fake_confluent():
+    mod = types.ModuleType("confluent_kafka")
+    mod.Producer = FakeKafkaProducer
+    return mod
+
+
+class KafkaSink(unittest.TestCase):
+    def setUp(self):
+        FakeKafkaProducer.instances.clear()
+
+    def _run(self, argv, fetch=None):
+        good = FakeResp(200, json.loads(SAMPLE.read_text()))
+        weather = {"ts": 1, "airport": "ATL", "temperature_2m": 1.0, "wind_speed_10m": 2.0,
+                   "wind_gusts_10m": 3.0, "precipitation": 0.0, "cloud_cover": 4}
+        with mock.patch.dict(sys.modules, {"confluent_kafka": fake_confluent()}), \
+                mock.patch.object(producer.OpenSky, "fetch", fetch or mock.Mock(return_value=good)), \
+                mock.patch.object(producer.OpenSky, "headers", return_value={}), \
+                mock.patch.object(producer, "fetch_weather", mock.Mock(side_effect=lambda a, lat, lon: {**weather, "airport": a})), \
+                mock.patch.object(sys, "argv", ["producer.py", "--once", *argv]):
+            producer.main()
+        return FakeKafkaProducer.instances[0]
+
+    def test_dev_topics_by_default_with_keys_from_contract(self):
+        p = self._run(["--sink", "kafka"])
+        topics = {t for t, _, _ in p.sent}
+        self.assertEqual(topics, {"dev-c-opensky", "dev-c-weather"})
+        for t, key, m in p.sent:
+            if t == "dev-c-opensky":
+                self.assertEqual(key, m["icao24"])               # klucz opensky.states = icao24
+            else:
+                self.assertEqual(key, m["airport"])              # klucz weather.current = airport
+        self.assertGreaterEqual(p.flushed, 1)
+
+    def test_prod_flag_uses_production_topics(self):
+        p = self._run(["--sink", "kafka", "--prod"])
+        self.assertEqual({t for t, _, _ in p.sent}, {"opensky.states", "weather.current"})
+
+    def test_message_counts(self):
+        p = self._run(["--sink", "kafka", "--prod"])
+        n_states = sum(1 for t, _, _ in p.sent if t == "opensky.states")
+        n_weather = sum(1 for t, _, _ in p.sent if t == "weather.current")
+        self.assertEqual((n_states, n_weather), (2 * 5, 5))      # 2 samoloty x 5 lotnisk, 5 x pogoda
+
+    def test_full_queue_is_retried(self):
+        sink = None
+        with mock.patch.dict(sys.modules, {"confluent_kafka": fake_confluent()}):
+            sink = producer.Sink("kafka", prod=True)
+            sink.p.fail_once = True
+            sink.send("weather", "ATL", {"airport": "ATL"})
+        self.assertEqual(len(sink.p.sent), 1)
+
+    def test_delivery_error_is_counted(self):
+        with mock.patch.dict(sys.modules, {"confluent_kafka": fake_confluent()}):
+            sink = producer.Sink("kafka")
+        sink._delivered("BROKER_DOWN", None)
+        self.assertEqual(sink.errors, 1)
+
+    def test_kafka_failure_does_not_crash_other_airports(self):
+        # blad OpenSky dla jednego lotniska nie moze zatrzymac wysylki pozostalych na Kafke
+        good = FakeResp(200, json.loads(SAMPLE.read_text()))
+        calls = {"n": 0}
+
+        def fetch(self_, lat, lon):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError("timeout")
+            return good
+
+        p = self._run(["--sink", "kafka", "--prod"], fetch=fetch)
+        self.assertEqual(sum(1 for t, _, _ in p.sent if t == "opensky.states"), 2 * 4)
 
 
 if __name__ == "__main__":

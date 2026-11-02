@@ -1,12 +1,16 @@
 """Producent C: OpenSky (co 120 s) + Open-Meteo (co 15 min) -> pliki JSONL albo Kafka.
 
-Uruchomienie lokalnie:  python producers/producer.py
-Po bramce 1 (n4):       SINK=kafka python producers/producer.py
-Tryb testowy bez API:   python producers/producer.py --replay producers/tests_data/opensky_sample.json --once
+Lokalnie (zapis do out/*.jsonl):   python producers/producer.py
+Test bez API:                      python producers/producer.py --replay producers/tests_data/opensky_sample.json --once
+Kafka, tematy testowe dev-c-*:     SINK=kafka python producers/producer.py
+Kafka, tematy produkcyjne:         SINK=kafka python producers/producer.py --prod
+                                   (opensky.states i weather.current; najpierw sprawdz tematy dev-c-*)
+Dane logowania OpenSky: credentials.json w katalogu repo albo ~/os-c/.env (patrz docs/c.md).
 """
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -34,27 +38,46 @@ TOKEN_URL = os.getenv(
 )
 OPENSKY_EVERY = 120
 WEATHER_EVERY = 900
+MAX_BACKOFF = 3600
 OUT = Path(__file__).resolve().parent.parent / "out"
+STOP = {"now": False}
+
+
+def topic_names(prod):
+    """Tematy: produkcyjne albo testowe z prefiksem osoby (dev-c-), zgodnie z instrukcja."""
+    if prod:
+        return {"opensky": "opensky.states", "weather": "weather.current"}
+    return {"opensky": os.getenv("TOPIC_OPENSKY", "dev-c-opensky"),
+            "weather": os.getenv("TOPIC_WEATHER", "dev-c-weather")}
 
 
 class Sink:
     """Zapis do plikow JSONL (domyslnie) albo na Kafke."""
 
-    def __init__(self):
-        self.mode = os.getenv("SINK", "file")
+    def __init__(self, mode=None, prod=False):
+        self.mode = mode or os.getenv("SINK", "file")
+        self.errors = 0
         if self.mode == "kafka":
             from confluent_kafka import Producer
-            self.p = Producer({"bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP", "n1:9092")})
-            self.topics = {
-                "opensky": os.getenv("TOPIC_OPENSKY", "dev-c-opensky"),
-                "weather": os.getenv("TOPIC_WEATHER", "dev-c-weather"),
-            }
+            self.p = Producer({"bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP", "n1:9092,n2:9092,n3:9092"),
+                               "linger.ms": 50})
+            self.topics = topic_names(prod)
         else:
             OUT.mkdir(exist_ok=True)
 
+    def _delivered(self, err, _msg):
+        if err:
+            self.errors += 1
+            print(f"blad dostarczenia do Kafki: {err}", file=sys.stderr, flush=True)
+
     def send(self, kind, key, msg):
         if self.mode == "kafka":
-            self.p.produce(self.topics[kind], key=key, value=json.dumps(msg))
+            payload = json.dumps(msg)
+            try:
+                self.p.produce(self.topics[kind], key=key, value=payload, on_delivery=self._delivered)
+            except BufferError:                       # kolejka pelna: zrob miejsce i sprobuj jeszcze raz
+                self.p.poll(1)
+                self.p.produce(self.topics[kind], key=key, value=payload, on_delivery=self._delivered)
             self.p.poll(0)
         else:
             with open(OUT / f"{kind}.jsonl", "a") as f:
@@ -98,6 +121,17 @@ class OpenSky:
         return requests.get(OPENSKY_URL, params=params, headers=self.headers(), timeout=30)
 
 
+def retry_after(resp, default):
+    """Przy 429 OpenSky podaje w naglowku, ile sekund czekac; w innym razie podwajamy odstep."""
+    h = getattr(resp, "headers", None) or {}
+    for k in ("X-Rate-Limit-Retry-After-Seconds", "Retry-After"):
+        try:
+            return min(max(int(float(h[k])), OPENSKY_EVERY), MAX_BACKOFF)
+        except (KeyError, ValueError, TypeError):
+            continue
+    return min(default * 2, MAX_BACKOFF)
+
+
 def parse_states(airport, data):
     ts = data.get("time") or int(time.time())
     out = []
@@ -127,58 +161,87 @@ def fetch_weather(airport, lat, lon):
     }
 
 
+def _sleep_until(t):
+    """Spi do chwili t, ale reaguje na SIGTERM/Ctrl+C co sekunde."""
+    while not STOP["now"]:
+        left = t - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(left, 1.0))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--replay", help="plik JSON z zapisana odpowiedzia OpenSky (zamiast API)")
     ap.add_argument("--once", action="store_true", help="jeden cykl i koniec")
     ap.add_argument("--save-raw", action="store_true", help="zapisuj surowe odpowiedzi OpenSky do out/raw/")
+    ap.add_argument("--sink", choices=["file", "kafka"], help="gdzie pisac (domyslnie z SINK, a bez niego: file)")
+    ap.add_argument("--prod", action="store_true", help="tematy produkcyjne zamiast dev-c-* (tylko z --sink kafka)")
     args = ap.parse_args()
 
-    sink, osky = Sink(), OpenSky()
+    STOP["now"] = False
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, lambda *_: STOP.update(now=True))
+        except ValueError:                           # nie glowny watek (testy)
+            pass
+
+    sink, osky = Sink(args.sink, args.prod), OpenSky()
+    if sink.mode == "kafka":
+        print(f"Kafka: {sink.topics}", flush=True)
     interval = OPENSKY_EVERY
     next_sky = next_wx = 0.0
-    while True:
-        now = time.time()
-        if now >= next_sky:
-            ok = True
-            for ap_code, (lat, lon) in AIRPORTS.items():
-                try:
-                    if args.replay:
-                        data = json.load(open(args.replay))
-                    else:
-                        r = osky.fetch(lat, lon)
-                        if r.status_code == 429:
-                            interval = min(interval * 2, 3600)
-                            print(f"429 -> odstep {interval}s", file=sys.stderr)
-                            ok = False
-                            break
-                        r.raise_for_status()
-                        data = r.json()
-                        if args.save_raw:
-                            d = OUT / "raw"; d.mkdir(parents=True, exist_ok=True)
-                            (d / f"{ap_code}_{int(now)}.json").write_text(json.dumps(data))
-                    rows = parse_states(ap_code, data)
-                    for m in rows:
-                        sink.send("opensky", m["icao24"], m)
-                    print(f"{ap_code}: {len(rows)} samolotow")
-                except Exception as e:  # blad sieci -> pomijamy lotnisko/cykl
-                    print(f"blad OpenSky {ap_code}: {e}", file=sys.stderr)
-            if ok and interval > OPENSKY_EVERY and not args.replay:
-                interval = max(OPENSKY_EVERY, interval // 2)  # powrot do normalnego odstepu
-            next_sky = time.time() + interval
-        if now >= next_wx and not args.replay:
-            for ap_code, (lat, lon) in AIRPORTS.items():
-                try:
-                    m = fetch_weather(ap_code, lat, lon)
-                    sink.send("weather", ap_code, m)
-                    print(f"{ap_code}: pogoda ok")
-                except Exception as e:
-                    print(f"blad pogody {ap_code}: {e}", file=sys.stderr)
-            next_wx = time.time() + WEATHER_EVERY
+    try:
+        while not STOP["now"]:
+            now = time.time()
+            if now >= next_sky:
+                ok = True
+                for ap_code, (lat, lon) in AIRPORTS.items():
+                    try:
+                        if args.replay:
+                            data = json.load(open(args.replay))
+                        else:
+                            r = osky.fetch(lat, lon)
+                            if r.status_code == 429:
+                                interval = retry_after(r, interval)
+                                print(f"429 -> odstep {interval}s", file=sys.stderr, flush=True)
+                                ok = False
+                                break
+                            r.raise_for_status()
+                            left = (getattr(r, "headers", None) or {}).get("X-Rate-Limit-Remaining")
+                            if left is not None and ap_code == "ATL":
+                                print(f"pozostale kredyty OpenSky: {left}", flush=True)
+                            data = r.json()
+                            if args.save_raw:
+                                d = OUT / "raw"
+                                d.mkdir(parents=True, exist_ok=True)
+                                (d / f"{ap_code}_{int(now)}.json").write_text(json.dumps(data))
+                        rows = parse_states(ap_code, data)
+                        for m in rows:
+                            sink.send("opensky", m["icao24"], m)
+                        print(f"{ap_code}: {len(rows)} samolotow", flush=True)
+                    except Exception as e:  # blad sieci -> pomijamy lotnisko/cykl
+                        print(f"blad OpenSky {ap_code}: {e}", file=sys.stderr, flush=True)
+                if ok and interval > OPENSKY_EVERY and not args.replay:
+                    interval = max(OPENSKY_EVERY, interval // 2)  # powrot do normalnego odstepu
+                next_sky = time.time() + interval
+            if now >= next_wx and not args.replay:
+                for ap_code, (lat, lon) in AIRPORTS.items():
+                    try:
+                        m = fetch_weather(ap_code, lat, lon)
+                        sink.send("weather", ap_code, m)
+                        print(f"{ap_code}: pogoda ok", flush=True)
+                    except Exception as e:
+                        print(f"blad pogody {ap_code}: {e}", file=sys.stderr, flush=True)
+                next_wx = time.time() + WEATHER_EVERY
+            sink.flush()
+            if args.once:
+                break
+            _sleep_until(min(next_sky, next_wx if not args.replay else next_sky))
+    finally:
         sink.flush()
-        if args.once:
-            break
-        time.sleep(max(1, min(next_sky, next_wx if not args.replay else next_sky) - time.time()))
+        if sink.mode == "kafka" and sink.errors:
+            print(f"UWAGA: {sink.errors} wiadomosci nie dotarlo do Kafki", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -45,9 +45,10 @@ def download(url: str, dest: Path) -> None:
 
 def fetch_weather() -> None:
     spec = json.loads(AIRPORTS.read_text(encoding="utf-8"))
+    airports = spec if isinstance(spec, list) else spec["airports"]
     WEATHER.mkdir(parents=True, exist_ok=True)
     fields = "temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover"
-    for airport in spec["airports"]:
+    for airport in airports:
         dest = WEATHER / f"weather_{airport['iata']}.json"
         url = (
             "https://archive-api.open-meteo.com/v1/archive"

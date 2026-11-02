@@ -38,11 +38,26 @@ Wszystko na n1, w katalogu repo (np. ~/os-a). Testy na tematach z prefiksem dev-
 - Podzial rdzeni Spark (24 w klastrze): A 8, B 12, C 4.
 - Klucz repo do klonowania na n1: HTTPS z tokenem tylko do odczytu, bo siec uczelni blokuje SSH do GitHuba (porty 22 i 443).
 
+- Okno 15 minut zamiast 5 minut z instrukcji: pogoda (Open-Meteo) przychodzi co 15 minut, wiec w oknie 5-minutowym
+  zwykle nie byloby pogody i alert by sie nie policzyl. Alert jest i tak aktualizowany co 30 s (trigger).
+- Tematy i katalogi HDFS zaklada `infra/create_topics.sh` (produkcyjne i testowe dev-a-, dev-c-, dev-d-, mozna puszczac wiele razy).
+- `start_cluster.sh` i `stop_cluster.sh` maja domyslne sciezki (`~/cluster/hadoop`, `~/cluster/spark`), bo `~/.bashrc`
+  w powloce nieinteraktywnej konczy sie przed blokiem dopisanym przez `install_cluster.sh`.
+
 ## Problemy i rozwiazania
 
 - hdfs:/// bez adresu wywala sie w Sparku (Uri without authority). Rozwiazanie: pelny adres hdfs://n1:9000/...
 - SSH do GitHuba przez port 22 i 443 sie zawiesza (blokada sieci). Rozwiazanie: HTTPS z tokenem tylko do odczytu.
 - kafka-python 2.0.2 (z requirements.txt w katalogu glownym) moze nie dzialac z Pythonem 3.12 na n1. W moim kodzie uzywam confluent-kafka.
+
+- W trybie z modelem (`foreachBatch`) kazda mikro-paczka byla cache'owana i nigdy nie zwalniana. Teraz `unpersist()` po zapisie.
+
+## Testy
+
+`python -m unittest streaming.test_risk` (Spark local, bez Kafki; wymaga pyspark 3.5.3 i javy):
+reguly ryzyka i progi 0,33/0,66, godzina lokalna i dzien tygodnia jak w DOT (czas letni i zimowy, polnoc lokalna),
+agregacja okna na wiadomosciach w formacie producenta C, okno bez pogody bez alertu, `delay_prob` z modelu w ukladzie
+`batch/train.py` (brak cechy -> null), JSON alertu zgodny z `contracts/schemas.json`. 9 testow.
 
 ## Wyniki
 

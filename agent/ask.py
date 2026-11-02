@@ -8,6 +8,7 @@ import re
 import urllib.request
 from pathlib import Path
 
+from agent import tools
 from agent.tools import AIRPORTS, get_anomalies, get_risk, get_weather
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,9 +66,12 @@ def _fallback(question: str, snapshot: list[dict]) -> str:
         weather = item["weather"]
         anomalies = item["anomalies"]
         if risk:
+            extra = ""
+            if risk.get("delay_prob") is not None:
+                extra = f" Model B: prawdopodobieństwo opóźnienia odlotu >15 min {float(risk['delay_prob']):.0%}."
             lines.append(
                 f"{airport}: ryzyko {risk.get('risk')} (poziom {risk.get('level')}). "
-                f"Powód z tematu alerts: {risk.get('reason')}."
+                f"Powód z tematu alerts: {risk.get('reason')}.{extra} {_age(risk)}"
             )
         else:
             lines.append(f"{airport}: w temacie alerts nie ma wiadomości.")
@@ -95,6 +99,13 @@ def _fallback(question: str, snapshot: list[dict]) -> str:
         "Odpowiedź pochodzi tylko z tematów alerts, anomalies i weather.current. Decyzję podejmuje dyżurny."
     )
     return "\n".join(lines).strip()
+
+
+def _age(row: dict) -> str:
+    minutes = max(0, (tools.now([row]) - int(row.get("ts") or 0)) // 60)
+    if minutes > 30:
+        return f"Uwaga: ostatni alert jest sprzed {minutes} min, dane mogą być nieaktualne."
+    return f"Alert sprzed {minutes} min."
 
 
 def _llm(question: str, snapshot: list[dict]) -> str | None:
@@ -136,15 +147,56 @@ def _llm(question: str, snapshot: list[dict]) -> str | None:
 def ask(question: str) -> str:
     _load_dotenv()
     snapshot = _payload(question)
-    text = _llm(question, snapshot)
+    try:
+        text = _llm(question, snapshot)
+    except Exception as exc:  # brak sieci, zly klucz, limit: odpowiedz bez modelu zamiast bledu
+        note = f"\n\n(Model językowy niedostępny: {type(exc).__name__}. Odpowiedź złożona wprost z tematów.)"
+        return _fallback(question, snapshot) + note
     if text:
         return text
     return _fallback(question, snapshot)
 
 
+REPORT_QUESTION = "Poranny raport sytuacyjny dla wszystkich lotnisk z ostatnich 720 min"
+
+
+def report() -> str:
+    """poranny raport: lotniska od najwyzszego ryzyka, anomalie z nocy (12 h), pogoda.
+    z kluczem LLM_API_KEY pisze go model jezykowy na tych samych danych."""
+    _load_dotenv()
+    snapshot = sorted(_payload(REPORT_QUESTION), key=lambda item: -float((item["risk"] or {}).get("risk") or 0))
+    try:
+        text = _llm(REPORT_QUESTION + ". Najpierw lotniska z najwyższym ryzykiem, potem anomalie.", snapshot)
+    except Exception:
+        text = None
+    if text:
+        return text
+    lines = ["Raport sytuacyjny (ostatnie 12 h)", ""]
+    for item in snapshot:
+        risk, anomalies = item["risk"], item["anomalies"]
+        if risk:
+            head = f"{item['airport']}: ryzyko {risk.get('level')} ({risk.get('risk')}), powód: {risk.get('reason')}"
+        else:
+            head = f"{item['airport']}: brak alertów"
+        counts: dict[str, int] = {}
+        for row in anomalies:
+            counts[row.get("type")] = counts.get(row.get("type"), 0) + 1
+        described = ", ".join(f"{k} x{v}" for k, v in sorted(counts.items())) or "brak"
+        lines.append(f"- {head}; anomalie: {described}")
+        weather = item["weather"]
+        if weather:
+            lines.append(f"  pogoda: porywy {weather.get('wind_gusts_10m')} km/h, opady {weather.get('precipitation')} mm, "
+                         f"zachmurzenie {weather.get('cloud_cover')}%")
+    lines += ["", "Raport pochodzi tylko z tematów alerts, anomalies i weather.current. Decyzję podejmuje dyżurny."]
+    return "\n".join(lines)
+
+
 def main() -> None:
     import sys
 
+    if sys.argv[1:] == ["--raport"]:
+        print(report())
+        return
     question = " ".join(sys.argv[1:]).strip() or "Dlaczego ATL ma dziś opóźnienia?"
     print(ask(question))
 

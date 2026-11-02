@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "data" / "fixtures"
 AIRPORTS = ("ATL", "ORD", "DFW", "JFK", "LAX")
+CACHE_SECONDS = 15
+# zegar odniesienia dla okna anomalii; dashboard ustawia go na swoje "teraz"
+CLOCK = None
+_cache: dict[str, tuple[float, list[dict]]] = {}
 
 
 def _bootstrap() -> str:
@@ -117,9 +122,23 @@ def _rows_from_kafka_python(topic: str, limit: int = 400) -> list[dict]:
 
 
 def _rows(topic: str) -> list[dict]:
-    if _bootstrap():
-        return _rows_from_kafka(topic)
-    return _rows_from_jsonl(topic)
+    # jedno pytanie woła get_* dla 5 lotnisk, wiec temat czytamy raz na CACHE_SECONDS
+    key = f"{_bootstrap()}|{_prefix()}|{topic}"
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    rows = _rows_from_kafka(topic) if _bootstrap() else _rows_from_jsonl(topic)
+    _cache[key] = (time.monotonic(), rows)
+    return rows
+
+
+def now(rows: list[dict] | None = None) -> int:
+    """teraz: zegar dashboardu, zegar systemu przy kafce, a przy plikach najnowsza wiadomosc"""
+    if CLOCK is not None:
+        return int(CLOCK())
+    if _bootstrap() or not rows:
+        return int(time.time())
+    return max(int(row.get("ts") or 0) for row in rows)
 
 
 def _latest(rows: list[dict]) -> dict | None:
@@ -142,6 +161,6 @@ def get_anomalies(airport: str, minutes: int) -> list[dict]:
     rows = [row for row in _rows("anomalies") if row.get("airport") == airport]
     if not rows:
         return []
-    newest = max(int(row.get("ts") or 0) for row in rows)
-    cutoff = newest - int(minutes) * 60
+    # okno liczone od "teraz", nie od najnowszej anomalii: wczorajsze nie moga udawac swiezych
+    cutoff = now(rows) - int(minutes) * 60
     return [row for row in rows if int(row.get("ts") or 0) >= cutoff]

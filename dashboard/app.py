@@ -217,29 +217,86 @@ def anomalies_view(an, airports, hours, now):
                  column_config={"opis": st.column_config.TextColumn(width="large")})
 
 
+def positions_view(pos, anomalies, airports, now):
+    if pos.empty:
+        st.info("Brak swiezych pozycji z opensky.states (ostatnie 5 min).")
+        return
+    counts = pos.groupby("airport").size()
+    choice = st.radio("Lotnisko", airports, horizontal=True, label_visibility="collapsed",
+                      format_func=lambda a: f"{a} ({int(counts.get(a, 0))})", key="pos_airport")
+    df = pos[pos["airport"] == choice].copy()
+    if df.empty:
+        st.info(f"Brak swiezych pozycji dla {choice}.")
+        return
+    flagged = set(anomalies[anomalies["airport"] == choice]["icao24"].dropna()) if not anomalies.empty else set()
+    df["stan"] = df["on_ground"].map({True: "na ziemi", False: "w powietrzu"})
+    df["anomalia"] = df["icao24"].isin(flagged)
+    df["wysokosc"] = df["baro_altitude"].fillna(0)
+    df["opis"] = df["callsign"].fillna(df["icao24"])
+    lat0, lon0 = data.AIRPORT_POS[choice]
+    corners = [(-.5, -.5), (-.5, .5), (.5, .5), (.5, -.5), (-.5, -.5)]
+    box = pd.DataFrame({"lat": [lat0 + a for a, _ in corners], "lon": [lon0 + b for _, b in corners],
+                        "i": range(len(corners))})
+    frame_ = alt.Chart(box).mark_line(color="#9aa0a8", strokeDash=[4, 4]).encode(
+        longitude="lon:Q", latitude="lat:Q", order="i:Q")
+    planes = alt.Chart(df).mark_point(filled=True, size=70).encode(
+        longitude="lon:Q", latitude="lat:Q",
+        color=alt.Color("wysokosc:Q", title="wysokosc [m]", scale=alt.Scale(scheme="viridis", domain=[0, 5000])),
+        shape=alt.Shape("stan:N", title=None, scale=alt.Scale(domain=["w powietrzu", "na ziemi"], range=["triangle-up", "square"])),
+        tooltip=[alt.Tooltip("opis:N", title="lot"), "icao24:N", alt.Tooltip("baro_altitude:Q", title="wysokosc [m]"),
+                 alt.Tooltip("velocity:Q", title="predkosc [m/s]"), alt.Tooltip("vertical_rate:Q", title="pion [m/s]"),
+                 alt.Tooltip("stan:N")])
+    rings = alt.Chart(df[df["anomalia"]]).mark_point(size=420, strokeWidth=2.5, color="#d6453d").encode(
+        longitude="lon:Q", latitude="lat:Q", tooltip=[alt.Tooltip("opis:N", title="anomalia: lot")])
+    center = alt.Chart(pd.DataFrame({"lat": [lat0], "lon": [lon0], "n": [choice]})).mark_point(
+        shape="cross", size=300, color="#444", strokeWidth=2).encode(longitude="lon:Q", latitude="lat:Q")
+    label = alt.Chart(pd.DataFrame({"lat": [lat0], "lon": [lon0], "n": [choice]})).mark_text(
+        dy=-16, fontWeight="bold").encode(longitude="lon:Q", latitude="lat:Q", text="n:N")
+    left, right = st.columns([3, 1])
+    left.altair_chart((frame_ + planes + rings + center + label).project("mercator").properties(height=420),
+                      width="stretch")
+    right.metric("w powietrzu", int((~df["on_ground"]).sum()))
+    right.metric("na ziemi", int(df["on_ground"].sum()))
+    right.metric("z anomalia", int(df["anomalia"].sum()))
+    right.caption(f"Box lotniska: srodek +-0,5 st. Ostatnia pozycja kazdego samolotu z 5 min, "
+                  f"stan na {data.age_text(int(df['ts'].max()), now)}. Czerwony pierscien: samolot z tematu anomalies.")
+
+
 def agent_view(source):
     with st.form("agent", clear_on_submit=False):
         q = st.text_input("Pytanie do agenta", placeholder="np. Dlaczego ORD ma dzis opoznienia?", key="agent_q")
-        ok = st.form_submit_button("Zapytaj", key="agent_go")
-    if ok and q.strip():
+        c1, c2 = st.columns([1, 5])
+        ok = c1.form_submit_button("Zapytaj", key="agent_go")
+        rep = c2.form_submit_button("Raport poranny", key="agent_report")
+    if rep:
+        with st.spinner("Agent przygotowuje raport..."):
+            st.session_state["agent_answer"] = ask_agent(source, None)
+    elif ok and q.strip():
         with st.spinner("Agent czyta tematy..."):
             st.session_state["agent_answer"] = ask_agent(source, q.strip())
     if st.session_state.get("agent_answer"):
         st.markdown(st.session_state["agent_answer"].replace("\n", "  \n"))
 
 
-def ask_agent(source, question: str) -> str:
+def ask_agent(source, question: str | None) -> str:
+    """question=None: poranny raport"""
     try:
         import agent.tools as tools
-        from agent import ask
+        from agent import ask, report
     except Exception as e:  # brak modulu B
         return f"Agent niedostepny: {e}"
-    # agent czyta te same tematy co dashboard (confluent-kafka zamiast kafka-python, ktore psuje sie na Pythonie 3.12)
-    tools._rows = source.rows
+    # agent czyta te same dane co dashboard, kazdy temat raz na pytanie
+    rows = {t: source.rows(t) for t in ("alerts", "anomalies", "weather.current")}
+    now = st.session_state.get("now")
+    saved = tools._rows, tools.CLOCK
+    tools._rows = lambda topic: rows.get(topic, [])
+    tools.CLOCK = (lambda: now) if now else None
     try:
-        return ask(question)
+        return report() if question is None else ask(question)
     except Exception as e:
         return f"Blad agenta: {e}"
+    finally:
+        tools._rows, tools.CLOCK = saved   # tylko na czas pytania
 
 
 def main():
@@ -253,11 +310,12 @@ def main():
             st.error(f"Nie udalo sie odczytac danych ({source.label()}): {e}")
             return
         now = tables["now"]
+        st.session_state["now"] = now
         top_l, top_r = st.columns([3, 1])
         top_l.title("Ryzyko zaklocen lotow przez pogode")
         top_r.markdown(f"<div style='text-align:right;opacity:.65;padding-top:1.4rem'>{source.label()}<br>"
                        f"stan na {utc_time(now)} UTC</div>", unsafe_allow_html=True)
-        if all(tables[t].empty for t in data.TOPICS):
+        if all(tables[t].empty for t in ("alerts", "anomalies", "weather.current")):
             st.warning("Brak danych. W trybie plikow kliknij 'Wygeneruj dane demo' w panelu bocznym, "
                        "w trybie Kafka sprawdz brokery i prefiks tematow.")
             return
@@ -269,6 +327,8 @@ def main():
             prob_chart(tables["alerts_window"], airports, now, hours)
         st.subheader(f"Anomalie ruchu (ostatnie {hours} h)")
         anomalies_view(tables["anomalies_window"], airports, hours, now)
+        st.subheader("Samoloty w okolicy lotnisk (opensky.states)")
+        positions_view(tables["positions"], tables["anomalies_window"], airports, now)
         st.subheader("Pogoda")
         weather_chart(tables["weather_window"], airports, now, hours)
 

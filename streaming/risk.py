@@ -72,8 +72,32 @@ def read_topic(spark: SparkSession, topic: str, schema: StructType) -> DataFrame
            .option("subscribe", topic)
            .option("startingOffsets", "latest")
            .load())
+    return parse_json(raw, schema)
+
+
+def parse_json(raw: DataFrame, schema: StructType) -> DataFrame:
+    """kolumna value (json z tematu) -> kolumny ze schematu plus event_time"""
     parsed = raw.select(F.from_json(F.col("value").cast("string"), schema).alias("m"))
     return parsed.select("m.*").withColumn("event_time", F.col("ts").cast("timestamp"))
+
+
+def aggregate(states: DataFrame, weather: DataFrame) -> DataFrame:
+    """okna 15 min per lotnisko: liczba samolotow i pogoda. okna bez pogody sa pomijane."""
+    # jeden strumien z obu zrodel, brakujace kolumny wypelnia null
+    events = (states.select("event_time", "airport", "icao24")
+              .unionByName(weather.select("event_time", "airport", "temperature_2m",
+                                          "wind_speed_10m", "wind_gusts_10m",
+                                          "precipitation", "cloud_cover"),
+                           allowMissingColumns=True))
+    return (events.withWatermark("event_time", "15 minutes")
+            .groupBy(F.window("event_time", "15 minutes"), "airport")
+            .agg(F.approx_count_distinct("icao24").alias("aircraft"),
+                 F.avg("temperature_2m").alias("temp"),
+                 F.avg("wind_speed_10m").alias("wind"),
+                 F.max("wind_gusts_10m").alias("gust"),
+                 F.max("precipitation").alias("precip"),
+                 F.max("cloud_cover").alias("cloud"))
+            .where(F.col("gust").isNotNull()))  # bez pogody w oknie nie liczymy ryzyka
 
 
 def add_risk(df: DataFrame) -> DataFrame:
@@ -169,24 +193,7 @@ def main() -> None:
     states = read_topic(spark, args.prefix + "opensky.states", OPENSKY_SCHEMA)
     weather = read_topic(spark, args.prefix + "weather.current", WEATHER_SCHEMA)
 
-    # jeden strumien z obu zrodel, brakujace kolumny wypelnia null
-    events = (states.select("event_time", "airport", "icao24")
-              .unionByName(weather.select("event_time", "airport", "temperature_2m",
-                                          "wind_speed_10m", "wind_gusts_10m",
-                                          "precipitation", "cloud_cover"),
-                           allowMissingColumns=True))
-
-    agg = (events.withWatermark("event_time", "15 minutes")
-           .groupBy(F.window("event_time", "15 minutes"), "airport")
-           .agg(F.approx_count_distinct("icao24").alias("aircraft"),
-                F.avg("temperature_2m").alias("temp"),
-                F.avg("wind_speed_10m").alias("wind"),
-                F.max("wind_gusts_10m").alias("gust"),
-                F.max("precipitation").alias("precip"),
-                F.max("cloud_cover").alias("cloud"))
-           .where(F.col("gust").isNotNull()))  # bez pogody w oknie nie liczymy ryzyka
-
-    scored = add_risk(agg)
+    scored = add_risk(aggregate(states, weather))
 
     if args.model:
         from pyspark.ml import PipelineModel
@@ -195,11 +202,15 @@ def main() -> None:
         def write_batch(batch: DataFrame, batch_id: int) -> None:
             if batch.isEmpty():
                 return
-            out = to_alert_json(score_batch(batch.cache(), model))
-            (out.write.format("kafka")
-             .option("kafka.bootstrap.servers", BOOTSTRAP)
-             .option("topic", args.prefix + "alerts")
-             .save())
+            cached = batch.cache()
+            try:
+                out = to_alert_json(score_batch(cached, model))
+                (out.write.format("kafka")
+                 .option("kafka.bootstrap.servers", BOOTSTRAP)
+                 .option("topic", args.prefix + "alerts")
+                 .save())
+            finally:
+                cached.unpersist()  # bez tego kazda mikro-paczka zostaje w pamieci executorow
 
         query = (scored.writeStream.foreachBatch(write_batch)
                  .option("checkpointLocation", args.checkpoint)

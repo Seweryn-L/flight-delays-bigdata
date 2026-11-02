@@ -1,3 +1,3 @@
-from agent.ask import ask
+from agent.ask import ask, report
 
-__all__ = ["ask"]
+__all__ = ["ask", "report"]

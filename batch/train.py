@@ -6,8 +6,10 @@ Próbka na laptopie, zanim wstanie klaster:
 
 Na n1, po bramce 1, bez dodatkowych argumentów (ścieżki HDFS z instrukcji):
 
-    spark-submit --master spark://n1:7077 --total-executor-cores 12 ^
+    spark-submit --master spark://n1:7077 --total-executor-cores 12 \\
       --executor-cores 2 --executor-memory 8g --driver-memory 2g batch/train.py
+
+albo po prostu: bash batch/cluster_train.sh
 """
 
 from __future__ import annotations
@@ -71,6 +73,20 @@ KAGGLE_COLUMNS = {
     "DEPARTURE_DELAY": ("DEPARTURE_DELAY", "departure_delay", "DEP_DELAY", "dep_delay"),
     "CANCELLED": ("CANCELLED", "cancelled", "CANCELED"),
 }
+
+
+# podzial czasowy z instrukcji: trening styczen-wrzesien, test pazdziernik-grudzien.
+# contracts/features.json moze go nadpisac kluczem "split" (w zamrozonej wersji go nie ma)
+DEFAULT_SPLIT = {"train_months": list(range(1, 10)), "test_months": [10, 11, 12]}
+
+
+def split_months(features: dict) -> tuple[list[int], list[int]]:
+    split = features.get("split") or DEFAULT_SPLIT
+    train = [int(m) for m in split.get("train_months", DEFAULT_SPLIT["train_months"])]
+    test = [int(m) for m in split.get("test_months", DEFAULT_SPLIT["test_months"])]
+    if set(train) & set(test):
+        raise SystemExit(f"miesiace treningu i testu sie pokrywaja: {sorted(set(train) & set(test))}")
+    return train, test
 
 
 def parse_args() -> argparse.Namespace:
@@ -456,7 +472,8 @@ def main() -> None:
         int(row["month"]): int(row["count"])
         for row in joined.groupBy("month").count().collect()
     }
-    missing_test = [month for month in features["split"]["test_months"] if month_counts.get(month, 0) == 0]
+    train_months, test_months = split_months(features)
+    missing_test = [month for month in test_months if month_counts.get(month, 0) == 0]
     if missing_test:
         raise SystemExit(
             "Test październik–grudzień jest pusty w miesiącach "
@@ -464,8 +481,6 @@ def main() -> None:
             f"Rozkład miesięcy: {month_counts}"
         )
 
-    train_months = features["split"]["train_months"]
-    test_months = features["split"]["test_months"]
     train = joined.filter(F.col("month").isin(train_months))
     test = joined.filter(F.col("month").isin(test_months))
     train, weight_info = class_weights(train)

@@ -48,6 +48,15 @@ class Frames(unittest.TestCase):
         self.assertEqual(data.latest(df)["ORD"]["ts"], 50)
         self.assertEqual(data.since(df, 50, 20 / 3600)["ts"].tolist(), [30, 50])
 
+    def test_positions_keep_last_fresh_state_per_aircraft(self):
+        rows = [{"ts": 100, "airport": "ATL", "icao24": "a", "lat": 33.0, "lon": -84.0, "on_ground": False},
+                {"ts": 340, "airport": "ATL", "icao24": "a", "lat": 33.1, "lon": -84.1, "on_ground": None},
+                {"ts": 10, "airport": "ATL", "icao24": "b", "lat": 33.2, "lon": -84.2, "on_ground": True},
+                {"ts": 340, "airport": "ATL", "icao24": "c", "lat": None, "lon": -84.2}]
+        pos = data.positions(data.frame(rows, "opensky.states"), now=400)
+        self.assertEqual(pos["icao24"].tolist(), ["a"])            # b za stary, c bez pozycji
+        self.assertEqual((pos["lat"].iloc[0], bool(pos["on_ground"].iloc[0])), (33.1, False))
+
     def test_age_and_stale(self):
         self.assertEqual(data.age_text(None, 100), "brak danych")
         self.assertEqual(data.age_text(70, 100), "30 s temu")
@@ -180,6 +189,11 @@ class App(unittest.TestCase):
                 at.button(key="agent_go").click().run()
                 self.assertFalse(at.exception, at.exception)
                 self.assertIn("ORD: ryzyko", " ".join(m.value for m in at.markdown))
+                at.button(key="agent_report").click().run()
+                self.assertFalse(at.exception, at.exception)
+                text = " ".join(m.value for m in at.markdown)
+                self.assertIn("Raport sytuacyjny", text)
+                self.assertLess(text.index("- ORD"), text.index("- LAX"))   # najwyzsze ryzyko pierwsze
 
 
 if __name__ == "__main__":

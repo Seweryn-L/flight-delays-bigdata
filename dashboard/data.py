@@ -14,8 +14,10 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-AIRPORTS = [a["iata"] for a in json.loads((ROOT / "contracts" / "airports.json").read_text())]
-TOPICS = ("alerts", "anomalies", "weather.current")
+_AIRPORTS = json.loads((ROOT / "contracts" / "airports.json").read_text())
+AIRPORTS = [a["iata"] for a in _AIRPORTS]
+AIRPORT_POS = {a["iata"]: (a["lat"], a["lon"]) for a in _AIRPORTS}
+TOPICS = ("alerts", "anomalies", "weather.current", "opensky.states")
 LEVELS = ("low", "medium", "high")
 # alert to wynik okna 15 min liczony co 30 s, ts = czas wyslania, nie poczatek okna
 WINDOW = 900
@@ -25,7 +27,12 @@ ALERT_COLS = ["ts", "airport", "risk", "level", "reason", "aircraft", "delay_pro
 ANOMALY_COLS = ["ts", "airport", "type", "icao24", "detail"]
 WEATHER_COLS = ["ts", "airport", "temperature_2m", "wind_speed_10m", "wind_gusts_10m",
                 "precipitation", "cloud_cover"]
-COLS = {"alerts": ALERT_COLS, "anomalies": ANOMALY_COLS, "weather.current": WEATHER_COLS}
+STATE_COLS = ["ts", "airport", "icao24", "callsign", "lat", "lon", "baro_altitude", "velocity",
+              "true_track", "vertical_rate", "on_ground"]
+COLS = {"alerts": ALERT_COLS, "anomalies": ANOMALY_COLS, "weather.current": WEATHER_COLS,
+        "opensky.states": STATE_COLS}
+# pozycje samolotow: ostatni stan kazdego samolotu z ostatnich POSITION_AGE sekund (producent co 120 s)
+POSITION_AGE = 300
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -132,6 +139,11 @@ def frame(rows: list[dict], topic: str) -> pd.DataFrame:
     df = df.dropna(subset=["ts"])
     df["ts"] = df["ts"].astype("int64")
     df["time"] = pd.to_datetime(df["ts"], unit="s", utc=True)
+    if topic == "opensky.states":
+        for c in ("lat", "lon", "baro_altitude", "velocity", "true_track", "vertical_rate"):
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        df = df.dropna(subset=["lat", "lon"])
+        df["on_ground"] = df["on_ground"].fillna(False).astype(bool)
     if topic == "alerts":
         df["risk"] = pd.to_numeric(df["risk"], errors="coerce")
         df["delay_prob"] = pd.to_numeric(df["delay_prob"], errors="coerce")
@@ -161,6 +173,14 @@ def since(df: pd.DataFrame, now: int, hours: float) -> pd.DataFrame:
     if df.empty:
         return df
     return df[df["ts"] >= now - int(hours * 3600)]
+
+
+def positions(states: pd.DataFrame, now: int) -> pd.DataFrame:
+    """ostatnia znana pozycja kazdego samolotu, tylko swieze (stare znikaja z mapy)"""
+    if states.empty:
+        return states
+    fresh = states[states["ts"] >= now - POSITION_AGE]
+    return fresh.sort_values("ts").drop_duplicates(subset=["airport", "icao24"], keep="last").reset_index(drop=True)
 
 
 def anomaly_counts(anomalies: pd.DataFrame) -> pd.DataFrame:
@@ -194,4 +214,5 @@ def load(source, now: int | None, hours: float) -> dict:
     out["alerts_window"] = since(dedupe_alerts(out["alerts"]), now, hours)
     out["anomalies_window"] = since(out["anomalies"], now, hours)
     out["weather_window"] = since(out["weather.current"], now, hours)
+    out["positions"] = positions(out["opensky.states"], now)
     return out

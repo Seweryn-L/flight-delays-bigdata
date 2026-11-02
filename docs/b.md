@@ -102,3 +102,19 @@ LLM_API_KEY=...
 ```
 
 Grupa konsumenta ma prefiks `dev-b-` i nie commituje offsetów. Odczyt Kafki idzie przez `confluent-kafka` (`kafka-python 2.0.2` nie działa z Pythonem 3.12 na n1), a gdy go nie ma, przez `kafka-python`. Interfejs dla karty dashboardu: `agent.ask(question) -> str`.
+
+## Zmiany przed oddaniem i testy
+
+- `batch/train.py`: zamrozony `contracts/features.json` nie ma klucza `split`, a skrypt go czytal (KeyError przy nastepnym treningu).
+  Teraz domyslny podzial z instrukcji: trening styczen-wrzesien, test pazdziernik-grudzien; klucz `split` w kontrakcie dalej moze go zmienic.
+- Agent: `agent.report()` i `python -m agent --raport` (poranny raport sytuacyjny z instrukcji: lotniska od najwyzszego ryzyka,
+  anomalie z 12 h, pogoda). Odpowiedz podaje wiek alertu i ostrzega, gdy jest starszy niz 30 min, oraz `delay_prob`, gdy jest.
+  Okno anomalii liczone od "teraz", a nie od najnowszej anomalii (wczesniej wczorajsze anomalie mogly trafic do "ostatnich 60 min").
+  Blad modelu jezykowego (siec, klucz, limit) nie konczy sie wyjatkiem: odpowiedz skladana jest wprost z tematow.
+  Kazdy temat czytany raz na 15 s, a nie 5 razy na pytanie.
+- `.gitignore`: `data/`, `model/*/`, `.tools/`, `*.parquet` i `maszyny wirtualne.txt` (z tego pliku `push_to_cluster.py` czyta haslo).
+- Testy: `python -m unittest batch.test_train` (Spark local: kontrakt, podzial, mapowanie kodow BTS, pogoda z archiwum,
+  etykieta >15 min, odwolane i bez opoznienia pominiete, wagi klas, F1, model uczy sie sygnalu z porywow; 10 testow)
+  i `python -m unittest agent.test_agent` (bez Kafki i modelu jezykowego: odpowiedz, okno anomalii, stary alert,
+  awaria i odpowiedz modelu jezykowego, raport, odczyt Kafki z prefiksem; 11 testow).
+- Kryterium z instrukcji to AUC wyzsze od 0,5 na pazdzierniku-grudniu: 0,629 je spelnia, ale model jest slaby i trzeba to napisac wprost.

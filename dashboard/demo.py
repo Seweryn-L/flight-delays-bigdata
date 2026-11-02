@@ -94,8 +94,44 @@ def generate(folder: Path, now: int | None = None, seed: int = 7) -> Path:
     anomaly(now - 15800, "DFW", "departure_drop", None, "5 odlotow w 15 min, oczekiwane ok. 13.6 (z=-2.6) | pogoda: porywy 55 km/h, opady 2.3 mm")
     anomaly(now - 11000, "ATL", "go_around", "a0f3d2", "zejscie do 240 m nad lotniskiem, potem wznoszenie 4.8 m/s")
 
+    states = []
+    centers = {a["iata"]: (a["lat"], a["lon"]) for a in json.loads((ROOT / "contracts" / "airports.json").read_text())}
+    prefixes = {"ATL": "DAL", "ORD": "UAL", "DFW": "AAL", "JFK": "JBU", "LAX": "SWA"}
+    for a in airports:
+        lat0, lon0 = centers[a]
+        fleet = []
+        for i in range(base_traffic[a] // 2):
+            ground = rnd.random() < 0.3
+            ang, dist = rnd.uniform(0, 2 * math.pi), (rnd.uniform(0, 0.03) if ground else rnd.uniform(0.05, 0.48))
+            fleet.append({"icao24": f"{a.lower()}{i:03d}", "callsign": f"{prefixes[a]}{rnd.randint(100, 2999)}",
+                          "ang": ang, "dist": dist, "ground": ground, "track": rnd.uniform(0, 360)})
+        if a == "ORD":   # krazacy samolot z listy anomalii i drugi krag
+            fleet.append({"icao24": "a6612d", "callsign": "ENY3301", "hold": True})
+            fleet.append({"icao24": "a2f7b8", "callsign": "UAL2045", "ga": True})
+        for k, t in enumerate(range(now - 480, now + 1, 120)):
+            for f in fleet:
+                if f.get("hold"):
+                    ang = k * 1.3
+                    lat, lon = lat0 + 0.32 + 0.08 * math.sin(ang), lon0 - 0.25 + 0.08 * math.cos(ang)
+                    alt, vr, track, ground = 1800.0, 0.0, (math.degrees(ang) + 90) % 360, False
+                elif f.get("ga"):
+                    lat, lon = lat0 + 0.02 * k, lon0 - 0.01 * k
+                    alt, vr, track, ground = 180.0 + 250 * k, 7.4, 330.0, False
+                else:
+                    lat = lat0 + f["dist"] * math.sin(f["ang"])
+                    lon = lon0 + f["dist"] * math.cos(f["ang"])
+                    ground = f["ground"]
+                    alt = None if ground else round(300 + f["dist"] * 9000 + rnd.uniform(-150, 150), 0)
+                    vr = 0.0 if ground else round(rnd.uniform(-6, 6), 1)
+                    track = f["track"]
+                states.append({"ts": t, "airport": a, "icao24": f["icao24"], "callsign": f["callsign"],
+                               "lat": round(lat, 4), "lon": round(lon, 4), "baro_altitude": alt,
+                               "velocity": 8.0 if ground else round(rnd.uniform(70, 160), 1),
+                               "true_track": round(track, 1), "vertical_rate": vr, "on_ground": ground})
+
     folder.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("weather.current", weather), ("alerts", alerts), ("anomalies", anomalies)):
+    for name, rows in (("weather.current", weather), ("alerts", alerts), ("anomalies", anomalies),
+                       ("opensky.states", states)):
         rows.sort(key=lambda r: r["ts"])
         with open(folder / f"{name}.jsonl", "w", encoding="utf-8") as f:
             for r in rows:

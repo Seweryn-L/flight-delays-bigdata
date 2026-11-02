@@ -2,7 +2,11 @@
 # start calego klastra, uruchamiac na n1, tylko osoba A
 set -euo pipefail
 
-source ~/.bashrc
+# ~/.bashrc w powloce nieinteraktywnej czesto konczy sie przed exportami, wiec domyslne sciezki
+set +u; source ~/.bashrc 2>/dev/null || true; set -u
+HADOOP_HOME="${HADOOP_HOME:-$HOME/cluster/hadoop}"
+SPARK_HOME="${SPARK_HOME:-$HOME/cluster/spark}"
+export HADOOP_HOME SPARK_HOME
 
 echo "hdfs"
 "$HADOOP_HOME/sbin/start-dfs.sh"

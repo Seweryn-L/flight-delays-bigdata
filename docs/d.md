@@ -6,7 +6,7 @@
 - `dashboard/data.py`: odczyt danych (Kafka albo pliki `.jsonl`) i przygotowanie tabel. Bez Streamlita, testowalne osobno.
 - `dashboard/demo.py`: sztuczne dane do pokazu bez klastra (6 h, burza nad ORD, deszcz w JFK).
 - `dashboard/start.sh`: start w sesji tmux `d-dashboard` (tryb produkcyjny, testowy z prefiksem albo demo).
-- `dashboard/test_dashboard.py`: 12 testow, w tym uruchomienie calej aplikacji (Streamlit AppTest) i pytanie do agenta.
+- `dashboard/test_dashboard.py`: 13 testow, w tym uruchomienie calej aplikacji (Streamlit AppTest) i pytanie do agenta.
 
 ## Co widac na ekranie
 1. Karta dla kazdego lotniska: ryzyko z ostatniego alertu, poziom (niskie/srednie/wysokie, kolor), powod, liczba samolotow
@@ -15,8 +15,10 @@
 2. Wykres ryzyka w czasie dla 5 lotnisk z progami 0,33 i 0,66 (te same co w strumieniu A).
 3. Wykres `delay_prob` (zwiniety, bo model jest slaby, patrz nizej).
 4. Anomalie: os czasu (typ = kolor i ksztalt), liczba wedlug lotniska i typu, tabela ostatnich 50 z godzina UTC i lokalna.
-5. Pogoda: porywy i opady w czasie.
-6. Agent B: pole na pytanie, odpowiedz z `agent.ask()`.
+5. Samoloty w okolicy lotnisk z `opensky.states` (wymaganie z instrukcji): ostatnia pozycja kazdego samolotu z 5 min
+   w boxie lotniska, kolor = wysokosc, ksztalt = w powietrzu / na ziemi, czerwony pierscien = samolot z tematu `anomalies`.
+6. Pogoda: porywy i opady w czasie.
+7. Agent B: pole na pytanie (`agent.ask()`) i przycisk "Raport poranny" (`agent.report()`).
 
 W panelu bocznym: zrodlo (Kafka albo pliki), prefiks tematow, okno czasu (1-24 h), wybor lotnisk, czestosc odswiezania.
 
@@ -51,13 +53,15 @@ Zmienne: `KAFKA_BOOTSTRAP` (np. `n1:9092,n2:9092,n3:9092`), `TOPIC_PREFIX` (np. 
   Wynik jest trzymany w pamieci podrecznej 10 s, zeby kilka otwartych kart nie obciazalo Kafki.
 - Biblioteka `confluent-kafka`, a nie `kafka-python`: `kafka-python 2.0.2` ma problem z Pythonem 3.12 na n1.
 - Agent B dostaje te same dane co dashboard: w procesie dashboardu funkcja odczytu agenta (`agent.tools._rows`)
-  jest podmieniana na zrodlo dashboardu. Dzieki temu agent dziala tez w trybie demo i bez `kafka-python`.
+  jest podmieniana na zrodlo dashboardu (kazdy temat czytany raz na pytanie), a zegar agenta (`agent.tools.CLOCK`) na "teraz" dashboardu. Dzieki temu agent dziala tez w trybie demo i bez `kafka-python`.
   Kod B nie jest zmieniany. Jesli B zmieni nazwe tej funkcji, podmiana przestanie dzialac i agent wroci do swojego odczytu.
 - Pole `ts` w alercie to czas wyslania (strumien A wysyla aktualizacje okna 15 min co 30 s), wiec na wykresie
   z kazdego przedzialu 15 min zostaje ostatni alert. Karty pokazuja zawsze najnowszy alert.
 - W trybie plikow "teraz" to czas najnowszej wiadomosci, zeby zrzut sprzed godziny nie wygladal na brak danych.
   W trybie Kafka "teraz" to zegar serwera, wiec stare dane widac jako ostrzezenie na karcie.
 - Pole `delay_prob` jest opcjonalne (strumien v2 A). Jego brak nie psuje widoku.
+- Pozycje samolotow: dashboard czyta ostatnie 2000 wiadomosci z kazdej partycji `opensky.states` (ok. 10 min ruchu z 5 lotnisk).
+- Srodowisko dashboardu jest osobne (`dashboard/.venv`): aktualny pyarrow wymaga `numpy>=2`, a Spark na n1 `numpy<2`.
 - Dane demo sa zmyslone. Ryzyko w demo liczone jest tym samym wzorem co w `streaming/risk.py`, zeby liczby byly spojne
   z pogoda, a opisy anomalii maja ten sam format co detektor C. Demo nie jest wynikiem systemu i nie moze isc do raportu jako wynik.
 

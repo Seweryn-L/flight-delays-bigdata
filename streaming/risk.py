@@ -9,7 +9,7 @@ uruchomienie na n1:
     --executor-memory 4g --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 \
     streaming/risk.py
 test na tematach dev-a-*:
-  ... streaming/risk.py --prefix dev-a- --checkpoint hdfs:///dev/a/ckpt
+  ... streaming/risk.py --prefix dev-a- --checkpoint hdfs://n1:9000/dev/a/ckpt
 """
 import argparse
 
@@ -88,7 +88,7 @@ def add_risk(df: DataFrame) -> DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix", default="", help="prefiks tematow, np. dev-a- do testow")
-    ap.add_argument("--checkpoint", default="hdfs:///checkpoints/streaming-v1")
+    ap.add_argument("--checkpoint", default="hdfs://n1:9000/checkpoints/streaming-v1")
     ap.add_argument("--trigger", default="30 seconds")
     args = ap.parse_args()
 

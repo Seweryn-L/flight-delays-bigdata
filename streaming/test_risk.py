@@ -103,7 +103,7 @@ class Aggregation(unittest.TestCase):
                 d = json.loads(m)
                 d["ts"] = t
                 states.append(json.dumps(d))
-        weather = [json.dumps({"ts": base + 300, "airport": "ATL", "temperature_2m": 21.5, "wind_speed_10m": 20.0,
+        weather = [json.dumps({"ts": base + 200, "airport": "ATL", "temperature_2m": 21.5, "wind_speed_10m": 20.0,
                                "wind_gusts_10m": 66, "precipitation": 2.5, "cloud_cover": 100})]
         s, w = self.frames(states, weather)
         self.assertEqual(s.where(F.col("icao24").isNull()).count(), 0)   # schemat C pasuje do A

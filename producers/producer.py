@@ -1,4 +1,4 @@
-"""Producent C: OpenSky (co 120 s) + Open-Meteo (co 15 min) -> pliki JSONL albo Kafka.
+"""Producent C: OpenSky (co 120 s) + Open-Meteo (co 4 min) -> pliki JSONL albo Kafka.
 
 Lokalnie (zapis do out/*.jsonl):   python producers/producer.py
 Test bez API:                      python producers/producer.py --replay producers/tests_data/opensky_sample.json --once
@@ -37,7 +37,7 @@ TOKEN_URL = os.getenv(
     "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token",
 )
 OPENSKY_EVERY = 120
-WEATHER_EVERY = 900
+WEATHER_EVERY = 240  # s: krocej niz okno strumienia (5 min), zeby kazde okno mialo pogode
 MAX_BACKOFF = 3600
 OUT = Path(__file__).resolve().parent.parent / "out"
 STOP = {"now": False}

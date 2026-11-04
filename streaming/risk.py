@@ -1,6 +1,6 @@
 """strumien: ryzyko zaklocen z regul na pogodzie, opcjonalnie z modelem od B.
 
-czyta tematy opensky.states i weather.current, liczy w oknach 15 min per lotnisko
+czyta tematy opensky.states i weather.current, liczy w oknach 5 min per lotnisko
 i zapisuje wynik do tematu alerts (schemat w contracts/schemas.json).
 bez --model: tylko reguly (risk, level, reason). pole ts to czas emisji alertu, nie okna.
 z --model: dodatkowo delay_prob, czyli prawdopodobienstwo opoznienia odlotu >15 min z modelu
@@ -82,7 +82,7 @@ def parse_json(raw: DataFrame, schema: StructType) -> DataFrame:
 
 
 def aggregate(states: DataFrame, weather: DataFrame) -> DataFrame:
-    """okna 15 min per lotnisko: liczba samolotow i pogoda. okna bez pogody sa pomijane."""
+    """okna 5 min per lotnisko: liczba samolotow i pogoda. okna bez pogody sa pomijane."""
     # jeden strumien z obu zrodel, brakujace kolumny wypelnia null
     events = (states.select("event_time", "airport", "icao24")
               .unionByName(weather.select("event_time", "airport", "temperature_2m",
@@ -90,7 +90,7 @@ def aggregate(states: DataFrame, weather: DataFrame) -> DataFrame:
                                           "precipitation", "cloud_cover"),
                            allowMissingColumns=True))
     return (events.withWatermark("event_time", "15 minutes")
-            .groupBy(F.window("event_time", "15 minutes"), "airport")
+            .groupBy(F.window("event_time", "5 minutes"), "airport")
             .agg(F.approx_count_distinct("icao24").alias("aircraft"),
                  F.avg("temperature_2m").alias("temp"),
                  F.avg("wind_speed_10m").alias("wind"),

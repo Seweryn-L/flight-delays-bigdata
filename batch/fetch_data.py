@@ -32,7 +32,7 @@ def download(url: str, dest: Path) -> None:
         return
     print(f"pobieram {url}")
     tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "rpbd-osoba-b/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "rpdbd/1.0"})
     with urllib.request.urlopen(req, timeout=120) as response, tmp.open("wb") as out:
         while True:
             chunk = response.read(1024 * 1024)

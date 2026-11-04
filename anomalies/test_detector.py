@@ -307,33 +307,33 @@ class FakeProducer:
 
 
 class KafkaMode(unittest.TestCase):
-    def _run(self, msgs, prod=False, **kw):
+    def _run(self, msgs, prefix="dev-", **kw):
         cons, prodcr = FakeConsumer(msgs), FakeProducer()
         with tempfile.TemporaryDirectory() as d:
             state = str(Path(d) / "state.json")
-            detector.run_kafka(state, prod=prod, consumer=cons, producer=prodcr, max_idle=2, **kw)
+            detector.run_kafka(state, prefix=prefix, consumer=cons, producer=prodcr, max_idle=2, **kw)
             saved = Path(state).exists()
         return cons, prodcr, saved
 
     def test_reads_both_topics_and_publishes_anomalies(self):
-        wx = FakeMsg("dev-c-weather", {"ts": 900, "airport": "ATL", "wind_gusts_10m": 55.0, "precipitation": 0.0})
-        states = [FakeMsg("dev-c-opensky", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
+        wx = FakeMsg("dev-weather.current", {"ts": 900, "airport": "ATL", "wind_gusts_10m": 55.0, "precipitation": 0.0})
+        states = [FakeMsg("dev-opensky.states", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
         cons, prodcr, saved = self._run([wx, *states])
-        self.assertEqual(cons.subscribed, ["dev-c-opensky", "dev-c-weather"])
-        self.assertEqual([(t, k) for t, k, _ in prodcr.sent], [("dev-c-anomalies", "ATL")])
+        self.assertEqual(cons.subscribed, ["dev-opensky.states", "dev-weather.current"])
+        self.assertEqual([(t, k) for t, k, _ in prodcr.sent], [("dev-anomalies", "ATL")])
         self.assertIn("porywy", prodcr.sent[0][2]["detail"])
         self.assertTrue(prodcr.flushed and cons.closed and saved)
 
-    def test_prod_uses_production_topics(self):
+    def test_empty_prefix_uses_production_topics(self):
         states = [FakeMsg("opensky.states", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
-        cons, prodcr, _ = self._run(states, prod=True)
+        cons, prodcr, _ = self._run(states, prefix="")
         self.assertEqual(cons.subscribed, ["opensky.states", "weather.current"])
         self.assertEqual(prodcr.sent[0][0], "anomalies")
 
     def test_bad_messages_do_not_stop_the_detector(self):
-        bad = [FakeMsg("dev-c-opensky", b"nie json"), FakeMsg("dev-c-opensky", None),
-               FakeMsg("dev-c-opensky", {}, err="blad brokera")]
-        good = [FakeMsg("dev-c-opensky", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
+        bad = [FakeMsg("dev-opensky.states", b"nie json"), FakeMsg("dev-opensky.states", None),
+               FakeMsg("dev-opensky.states", {}, err="blad brokera")]
+        good = [FakeMsg("dev-opensky.states", msg(1000 + 120 * i, track=(90 * i) % 360)) for i in range(6)]
         _, prodcr, _ = self._run(bad[:1] + [bad[2]] + good)
         self.assertEqual(len(prodcr.sent), 1)
 

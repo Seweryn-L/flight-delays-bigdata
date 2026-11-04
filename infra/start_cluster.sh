@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# start calego klastra, uruchamiac na n1, tylko osoba A
+# start calego klastra, uruchamiac na n1
 set -euo pipefail
 
 source ~/.bashrc

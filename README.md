@@ -1,37 +1,59 @@
-# Big Data gr.2: ostrzeganie o zakloceniach lotow przez pogode
+# System wczesnego ostrzegania o zakloceniach lotow przez pogode
 
-System, ktory z historii lotow i pogody uczy sie, kiedy pogoda opoznia loty, a na zywo
-liczy ryzyko dla pieciu lotnisk w USA i wykrywa anomalie w ruchu samolotow.
-Dzialaja dwa tory: wsad (co noc uczy model) i strumien (liczy ryzyko na biezaco).
+Z historii lotow i pogody uczymy model, kiedy pogoda opoznia odloty. Na zywo liczymy ryzyko dla 5 lotnisk USA
+(ATL, ORD, DFW, JFK, LAX), wykrywamy anomalie w ruchu i pokazujemy to na dashboardzie z asystentem AI.
 
-## Uklad repozytorium
+## Przeplyw danych
 
-| Katalog | Wlasciciel | Co tu jest |
+    OpenSky + Open-Meteo --> [producers] --> Kafka: opensky.states, weather.current
+                                                  |-> [anomalies] --> Kafka: anomalies
+                                                  |-> [streaming + model] --> Kafka: alerts
+    DOT 2015 + pogoda archiwalna --> [batch] --> HDFS /models/delay_gbt (model), /data/curated/baseline (normy)
+    Kafka: alerts, anomalies, weather.current --> [dashboard] + [agent]
+
+## Moduly
+
+| Katalog | Co robi |
+| --- | --- |
+| contracts/ | wspolne umowy: tematy Kafki, schematy wiadomosci, lotniska, cechy modelu |
+| infra/ | instalacja i start klastra, tematy, uruchamianie kolejnych etapow (skrypty .sh) |
+| producers/ | pobiera OpenSky (co 120 s) i Open-Meteo (co 15 min), wysyla do Kafki |
+| batch/ | pobranie danych, laczenie lotow z pogoda, trening modelu GBT, normy ruchu |
+| streaming/ | Spark Structured Streaming: okna 15 min, ryzyko pogodowe + szansa opoznienia z modelu |
+| anomalies/ | reguly: krazenie, drugi krag, spadek odlotow |
+| agent/ | asystent dyzurnego: narzedzia tylko do odczytu, LLM opcjonalny |
+| dashboard/ | Streamlit: 4 wizualizacje i pole pytania do agenta |
+| common/ | wspolny odczyt Kafki + dane demo |
+| docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu) |
+
+## Klaster (n1-n5, instalacja bezposrednia, bez Dockera)
+
+- n1: HDFS NameNode, Spark Master, Kafka 1, tu uruchamiamy trening i strumien
+- n2, n3: DataNode, Spark Worker, Kafka 2 i 3
+- n4: DataNode, Spark Worker, producent i detektor anomalii
+- n5: DataNode, Spark Worker, dashboard (port 8501)
+
+## Uruchomienie (kolejnosc)
+
+Repo sklonowane na kazdej maszynie, ktora cos uruchamia (n1, n4, n5). Opcjonalny prefiks `dev-` w kazdym kroku = tematy testowe.
+
+| Krok | Maszyna | Komenda |
 | --- | --- | --- |
-| contracts/ | wspolny | tematy Kafki, schematy wiadomosci, lotniska, cechy modelu |
-| infra/ | A | instalacja i start klastra |
-| streaming/ | A | strumien Spark i generator danych testowych |
-| batch/, model/, agent/ | B | wsad, model ML, agent AI |
-| producers/, anomalies/ | C | producent OpenSky i Open-Meteo, reguly anomalii |
-| dashboard/ | D | aplikacja Streamlit |
-| docs/ | wszyscy | po jednym pliku (a.md, b.md, c.md, d.md) |
+| 1. klaster | n1 | `infra/start_cluster.sh`, kontrola: `infra/status.sh` |
+| 2. tematy | n1 | `infra/create_topics.sh` |
+| 3. model (wsad) | n1 | `infra/train.sh` (potrzebuje `data/raw/...`, patrz `batch/fetch_data.py`) |
+| 4. strumien | n1 | `infra/stream.sh` (w tmux) |
+| 5. dane na zywo | n4 | `infra/ingest.sh start` (stop: `stop`, kontrola: `status`) |
+| 6. dashboard | n5 | `infra/dashboard.sh` -> http://n5:8501 |
 
-## Zasady
+Bez klastra (demo): `pip install -r requirements.txt && python -m common.demo_data && streamlit run dashboard/app.py`.
+Asystent: `python -m agent "Dlaczego ORD ma opoznienia?"`.
+Testy: `python -m unittest anomalies.test_detector producers.test_producer anomalies.test_real_data`.
 
-- Kazdy zmienia tylko swoje katalogi i pracuje na swojej galezi (os-a, os-b, os-c, os-d).
-- Uslugami klastra steruje wylacznie A.
-- Zmiany w contracts/ tylko po uzgodnieniu z wszystkimi.
-- Do repo nie trafiaja dane, hasla, klucze API ani plik .env.
-- Testy na tematach z prefiksem osoby (dev-a-, dev-b-, ...), nie na produkcyjnych.
+Konfiguracja: `.env` (wzor `.env.example`): Kafka, prefiks tematow, klucze OpenSky i LLM. Nie commitujemy `.env`, danych ani kluczy.
 
-## Klaster (maszyny n1-n5, instalacja bezposrednia)
+## Uczciwe ograniczenia
 
-- n1: HDFS NameNode, Spark Master, Kafka broker 1
-- n2, n3: DataNode, Spark Worker, Kafka brokery 2 i 3
-- n4, n5: DataNode, Spark Worker (n4: producent, n5: dashboard)
-
-Start: `infra/start_cluster.sh`, kontrola: `infra/status.sh`.
-
-## Jak uruchomic
-
-Uzupelnia A po pierwszym przeplywie od konca do konca.
+- Model: AUC 0,63 (cel 0,70 niedostepny przy cechach znanych w strumieniu), szczegoly w `docs/MODEL.md`.
+- Progi anomalii dobrane na krotkim zbiorze danych, wymagaja przegladu po dluzszej pracy na zywo.
+- Asystent tylko czyta dane i doradza, decyzje podejmuje czlowiek.

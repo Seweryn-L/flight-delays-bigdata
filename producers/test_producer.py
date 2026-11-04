@@ -149,23 +149,23 @@ class KafkaSink(unittest.TestCase):
             producer.main()
         return FakeKafkaProducer.instances[0]
 
-    def test_dev_topics_by_default_with_keys_from_contract(self):
-        p = self._run(["--sink", "kafka"])
+    def test_prefix_topics_with_keys_from_contract(self):
+        p = self._run(["--sink", "kafka", "--prefix", "dev-"])
         topics = {t for t, _, _ in p.sent}
-        self.assertEqual(topics, {"dev-c-opensky", "dev-c-weather"})
+        self.assertEqual(topics, {"dev-opensky.states", "dev-weather.current"})
         for t, key, m in p.sent:
-            if t == "dev-c-opensky":
+            if t == "dev-opensky.states":
                 self.assertEqual(key, m["icao24"])               # klucz opensky.states = icao24
             else:
                 self.assertEqual(key, m["airport"])              # klucz weather.current = airport
         self.assertGreaterEqual(p.flushed, 1)
 
-    def test_prod_flag_uses_production_topics(self):
-        p = self._run(["--sink", "kafka", "--prod"])
+    def test_no_prefix_uses_production_topics(self):
+        p = self._run(["--sink", "kafka"])
         self.assertEqual({t for t, _, _ in p.sent}, {"opensky.states", "weather.current"})
 
     def test_message_counts(self):
-        p = self._run(["--sink", "kafka", "--prod"])
+        p = self._run(["--sink", "kafka"])
         n_states = sum(1 for t, _, _ in p.sent if t == "opensky.states")
         n_weather = sum(1 for t, _, _ in p.sent if t == "weather.current")
         self.assertEqual((n_states, n_weather), (2 * 5, 5))      # 2 samoloty x 5 lotnisk, 5 x pogoda
@@ -173,7 +173,7 @@ class KafkaSink(unittest.TestCase):
     def test_full_queue_is_retried(self):
         sink = None
         with mock.patch.dict(sys.modules, {"confluent_kafka": fake_confluent()}):
-            sink = producer.Sink("kafka", prod=True)
+            sink = producer.Sink("kafka")
             sink.p.fail_once = True
             sink.send("weather", "ATL", {"airport": "ATL"})
         self.assertEqual(len(sink.p.sent), 1)
@@ -195,7 +195,7 @@ class KafkaSink(unittest.TestCase):
                 raise OSError("timeout")
             return good
 
-        p = self._run(["--sink", "kafka", "--prod"], fetch=fetch)
+        p = self._run(["--sink", "kafka"], fetch=fetch)
         self.assertEqual(sum(1 for t, _, _ in p.sent if t == "opensky.states"), 2 * 4)
 
 

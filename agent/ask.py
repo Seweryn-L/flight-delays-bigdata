@@ -1,152 +1,106 @@
-"""agent.ask(question) -> str. Czyta wyniki modułów i nie podejmuje decyzji."""
+"""agent.ask(question) -> str. Asystent dyzurnego: czyta wyniki systemu, doradza, nie decyduje.
 
+Z LLM_API_KEY (dowolne API zgodne z OpenAI) model sam wybiera narzedzia z agent/tools.py
+i odpowiada po polsku. Bez klucza dziala regulowy raport z tych samych narzedzi.
+"""
 from __future__ import annotations
 
 import json
 import os
 import re
 import urllib.request
-from pathlib import Path
 
-from agent.tools import AIRPORTS, get_anomalies, get_risk, get_weather
+from agent.tools import (AIRPORTS, airport_status, call, openai_specs, ranking,
+                         recent_anomalies, risk_trend)
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def _load_dotenv() -> None:
-    for path in (ROOT / ".env", Path.home() / "os-b" / ".env"):
-        if not path.exists():
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            text = line.strip()
-            if not text or text.startswith("#") or "=" not in text:
-                continue
-            key, value = text.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+SYSTEM = (
+    "Jestes asystentem dyzurnego centrum operacyjnego lotniska. Odpowiadasz po polsku, krotko (max 8 zdan). "
+    "Dane bierzesz WYLACZNIE z narzedzi; jesli narzedzie nic nie zwraca, napisz, ze danych brak. "
+    "delay_prob to prawdopodobienstwo, ze typowy odlot z lotniska spozni sie o ponad 15 min (model z historii 2015, "
+    "slaby sygnal, AUC ok. 0,63), a risk to prosty wskaznik pogodowy 0-1. Podaj liczby, przyczyne (pogoda/anomalie) "
+    "i trend. Mozesz zasugerowac, na co zwrocic uwage, ale decyzje podejmuje czlowiek."
+)
 
 
-def _minutes(question: str) -> int:
-    match = re.search(r"(\d+)\s*min", question.lower())
-    if match:
-        return int(match.group(1))
-    return 60
+def _minutes(q: str) -> int:
+    m = re.search(r"(\d+)\s*(min|godz|h)", q.lower())
+    if not m:
+        return 120
+    return int(m.group(1)) * (1 if m.group(2) == "min" else 60)
 
 
-def _airports(question: str) -> list[str]:
-    found = [code for code in AIRPORTS if code in question.upper()]
-    if found and "raport" not in question.lower():
-        return found
-    if found:
-        return found
-    return list(AIRPORTS)
+def _pct(x) -> str:
+    return "brak" if x is None else f"{x * 100:.0f}%"
 
 
-def _payload(question: str) -> list[dict]:
+def _report(question: str) -> str:
+    """Odpowiedz bez LLM: ranking + szczegoly dla pytanych lotnisk (domyslnie najgorszego)."""
+    rank = ranking()
+    if not rank:
+        return "Brak alertow w systemie. Sprawdz, czy dziala strumien (streaming/risk.py)."
+    chosen = [a for a in AIRPORTS if a in question.upper()] or [rank[0]["airport"]]
     minutes = _minutes(question)
-    snapshot = []
-    for airport in _airports(question):
-        snapshot.append(
-            {
-                "airport": airport,
-                "risk": get_risk(airport),
-                "weather": get_weather(airport),
-                "anomalies": get_anomalies(airport, minutes),
-                "anomaly_window_minutes": minutes,
-            }
-        )
-    return snapshot
+    lines = ["Ranking zagrozenia: " + ", ".join(f"{r['airport']} {_pct(r['delay_prob'])}" for r in rank) + "."]
+    for a in chosen:
+        st, tr, an = airport_status(a), risk_trend(a, minutes), recent_anomalies(a, minutes)
+        al, w = st["alert"], st["weather"]
+        if not al:
+            lines.append(f"{a}: brak alertow.")
+            continue
+        s = (f"{a}: szansa opoznienia {_pct(al.get('delay_prob'))}, "
+             f"ryzyko pogodowe {al['risk']} ({al['level']}, {al['reason']})")
+        if tr.get("direction"):
+            s += f", trend {tr['direction']}"
+        lines.append(s + ".")
+        if w:
+            lines.append(f"  Pogoda: porywy {w.get('wind_gusts_10m')} km/h, opady {w.get('precipitation')} mm, "
+                         f"zachmurzenie {w.get('cloud_cover')}%.")
+        found = "; ".join(f"{x['type']} - {x['detail']}" for x in an) if an else "brak"
+        lines.append(f"  Anomalie ({minutes} min): {found}.")
+    lines.append("To podpowiedz z danych, decyzje podejmuje dyzurny.")
+    return "\n".join(lines)
 
 
-def _fallback(question: str, snapshot: list[dict]) -> str:
-    lines = [f"Pytanie: {question}", ""]
-    for item in snapshot:
-        airport = item["airport"]
-        risk = item["risk"]
-        weather = item["weather"]
-        anomalies = item["anomalies"]
-        if risk:
-            lines.append(
-                f"{airport}: ryzyko {risk.get('risk')} (poziom {risk.get('level')}). "
-                f"Powód z tematu alerts: {risk.get('reason')}."
-            )
-        else:
-            lines.append(f"{airport}: w temacie alerts nie ma wiadomości.")
-        if weather:
-            lines.append(
-                f"Pogoda {airport} z weather.current: temperatura {weather.get('temperature_2m')} °C, "
-                f"wiatr {weather.get('wind_speed_10m')} km/h, porywy {weather.get('wind_gusts_10m')} km/h, "
-                f"opady {weather.get('precipitation')} mm, zachmurzenie {weather.get('cloud_cover')}%."
-            )
-        else:
-            lines.append(f"{airport}: w temacie weather.current nie ma wiadomości.")
-        if anomalies:
-            described = ", ".join(
-                f"{row.get('type')} ({row.get('detail')})" for row in anomalies
-            )
-            lines.append(
-                f"Anomalie {airport} z ostatnich {item['anomaly_window_minutes']} min: {described}."
-            )
-        else:
-            lines.append(
-                f"{airport}: brak anomalii w oknie {item['anomaly_window_minutes']} min."
-            )
-        lines.append("")
-    lines.append(
-        "Odpowiedź pochodzi tylko z tematów alerts, anomalies i weather.current. Decyzję podejmuje dyżurny."
-    )
-    return "\n".join(lines).strip()
-
-
-def _llm(question: str, snapshot: list[dict]) -> str | None:
-    key = os.environ.get("LLM_API_KEY", "").strip()
-    if not key:
-        return None
+def _chat(messages: list[dict], tools: list[dict]) -> dict:
     base = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
-    body = {
-        "model": model,
-        "temperature": 0,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "Jesteś asystentem dyżurnego operacji lotniska. Odpowiadasz po polsku. "
-                    "Wolno Ci użyć wyłącznie JSON-a z narzędzi get_risk, get_weather i get_anomalies. "
-                    "Nie dopowiadaj pogody ani przyczyn spoza tego JSON-a. Nie podejmuj decyzji operacyjnej. "
-                    "Na końcu napisz, że decyzję podejmuje człowiek."
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps({"question": question, "tools": snapshot}, ensure_ascii=False),
-            },
-        ],
-    }
-    request = urllib.request.Request(
-        f"{base}/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    return payload["choices"][0]["message"]["content"].strip()
+    body = {"model": os.environ.get("LLM_MODEL", "gpt-4o-mini"), "temperature": 0,
+            "messages": messages, "tools": tools}
+    req = urllib.request.Request(
+        f"{base}/chat/completions", data=json.dumps(body).encode(), method="POST",
+        headers={"Authorization": f"Bearer {os.environ['LLM_API_KEY']}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())["choices"][0]["message"]
+
+
+def _llm(question: str) -> str:
+    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+    for _ in range(6):                                   # petla narzedzi: max 6 krokow
+        msg = _chat(messages, openai_specs())
+        messages.append(msg)
+        if not msg.get("tool_calls"):
+            return (msg.get("content") or "").strip()
+        for tc in msg["tool_calls"]:
+            try:
+                result = call(tc["function"]["name"], json.loads(tc["function"]["arguments"] or "{}"))
+            except Exception as e:                       # zly argument od modelu nie przerywa rozmowy
+                result = {"error": str(e)}
+            messages.append({"role": "tool", "tool_call_id": tc["id"],
+                             "content": json.dumps(result, ensure_ascii=False)})
+    return _report(question)
 
 
 def ask(question: str) -> str:
-    _load_dotenv()
-    snapshot = _payload(question)
-    text = _llm(question, snapshot)
-    if text:
-        return text
-    return _fallback(question, snapshot)
+    if os.environ.get("LLM_API_KEY", "").strip():
+        try:
+            return _llm(question)
+        except Exception as e:
+            return _report(question) + f"\n(LLM niedostepny: {e})"
+    return _report(question)
 
 
 def main() -> None:
     import sys
-
-    question = " ".join(sys.argv[1:]).strip() or "Dlaczego ATL ma dziś opóźnienia?"
-    print(ask(question))
+    print(ask(" ".join(sys.argv[1:]).strip() or "Co jest dzis zagrozone?"))
 
 
 if __name__ == "__main__":

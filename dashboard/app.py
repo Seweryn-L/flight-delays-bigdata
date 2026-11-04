@@ -1,7 +1,6 @@
 """Dashboard: panel boczny + 4 zakładki, razem 4 wizualizacje i asystent.  streamlit run dashboard/app.py"""
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import altair as alt
@@ -14,6 +13,15 @@ from common.data import AIRPORTS, demo_mode, read_topic  # noqa: E402
 from common.text import airport_label, anomaly_name, detail_pl, level_name, reason_name  # noqa: E402
 
 st.set_page_config(page_title="Ostrzeganie o zakłóceniach lotów", layout="wide")
+
+TZ = "Europe/Warsaw"
+
+
+def local_time(ts):
+    """Sekundy unixowe (liczba albo kolumna) -> czas warszawski bez strefy (do wykresów i podpisów)."""
+    t = pd.to_datetime(ts, unit="s", utc=True)
+    return t.dt.tz_convert(TZ).dt.tz_localize(None) if hasattr(t, "dt") else t.tz_convert(TZ).tz_localize(None)
+
 
 st.markdown(
     """
@@ -59,7 +67,7 @@ def line_chart(df: pd.DataFrame, color_title: str = "", percent: bool = True, he
                             scale=alt.Scale(domain=series, range=colors),
                             legend=alt.Legend(orient="bottom", labelLimit=320)),
             strokeDash=alt.StrokeDash("series:N", scale=alt.Scale(domain=series, range=dashes), legend=None),
-            tooltip=[alt.Tooltip("time:T", format="%H:%M", title="Czas (UTC)"),
+            tooltip=[alt.Tooltip("time:T", format="%H:%M", title="Czas"),
                      alt.Tooltip("series:N", title="Seria"),
                      alt.Tooltip("value:Q", format=".0%" if percent else ".2f", title="Wartość")],
         )
@@ -82,10 +90,10 @@ with st.sidebar:
     st.caption("Źródło: " + ("dane demonstracyjne" if demo_mode() else "PostgreSQL / Kafka"))
     if not alerts.empty:
         last_ts = int(alerts["ts"].max())
-        st.caption(f"Ostatni alert: {datetime.fromtimestamp(last_ts, timezone.utc):%H:%M:%S} UTC")
+        st.caption(f"Ostatni alert: {local_time(last_ts):%H:%M:%S}")
         if not demo_mode() and int(time.time()) - last_ts > 900:
             st.warning(f"Alerty są starsze niż {(int(time.time()) - last_ts) // 60} min. Czy działa strumień?")
-    st.caption("Czasy na wykresach w UTC.")
+    st.caption("Wszystkie godziny w czasie warszawskim.")
 
 st.title("Ostrzeganie o zakłóceniach lotów przez pogodę")
 if alerts.empty:
@@ -95,7 +103,7 @@ if not chosen:
     st.info("Wybierz co najmniej jedno lotnisko w panelu bocznym.")
     st.stop()
 
-alerts["time"] = pd.to_datetime(alerts["ts"], unit="s")
+alerts["time"] = local_time(alerts["ts"])
 if "delay_prob" not in alerts:
     alerts["delay_prob"] = None
 cutoff = int(alerts["ts"].max()) - hours * 3600
@@ -170,7 +178,7 @@ with tab_an:
         with st.expander("Szczegóły ostatnich anomalii"):
             det = an_view.sort_values("ts", ascending=False).head(30)
             st.dataframe(pd.DataFrame({
-                "Czas (UTC)": pd.to_datetime(det["ts"], unit="s").dt.strftime("%H:%M"),
+                "Czas": local_time(det["ts"]).dt.strftime("%H:%M"),
                 "Lotnisko": det["airport"].map(airport_label),
                 "Typ": det["type"].map(anomaly_name),
                 "Opis": det["detail"].map(detail_pl)}), hide_index=True, width="stretch")

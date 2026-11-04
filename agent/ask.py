@@ -117,9 +117,42 @@ def _llm(question: str, history: list[dict] | None = None) -> str:
     return _report(question)
 
 
+def _full_report(minutes: int = 120) -> str:
+    """Raport bez LLM: jedna pozycja na każde lotnisko (szansa, pogoda, trend, anomalie) i wnioski."""
+    rank = ranking()
+    if not rank:
+        return "Brak alertów w systemie. Sprawdź, czy działa strumień (`infra/stream.sh`)."
+    lines = [f"**Raport sytuacyjny** (anomalie z ostatnich {minutes} min)", ""]
+    total = 0
+    for r in rank:
+        a = r["airport"]
+        st, tr, an = airport_status(a), risk_trend(a, minutes), recent_anomalies(a, minutes)
+        total += len(an)
+        al, w = st["alert"], st["weather"]
+        trend = TREND.get(tr.get("direction"), "brak danych o trendzie")
+        line = (f"- **{airport_label(a)}**: szansa opóźnienia **{_pct(al.get('delay_prob'))}** (trend: {trend}), "
+                f"pogoda: {level_name(al['level'])}")
+        if w:
+            line += f" (porywy {w.get('wind_gusts_10m'):.0f} km/h, opady {w.get('precipitation'):.1f} mm)"
+        if an:
+            kinds = ", ".join(anomaly_name(k).lower() for k in dict.fromkeys(x["type"] for x in an))
+            line += f"; anomalie: {len(an)} ({kinds})"
+        lines.append(line)
+    top, hard = rank[0], [r for r in rank if r["level"] != "low"]
+    lines += ["", "**Na co zwrócić uwagę:**",
+              f"- Najwyższa szansa opóźnienia: {airport_label(top['airport'])} ({_pct(top['delay_prob'])}).",
+              "- Trudna pogoda: " + (", ".join(airport_label(r["airport"]) for r in hard) if hard else "nigdzie") + ".",
+              f"- Wykryte anomalie łącznie: {total}.",
+              "", "_To podpowiedź z danych, decyzję podejmuje dyżurny._"]
+    return "\n".join(lines)
+
+
 def report() -> str:
-    """Poranny raport sytuacyjny: te same narzedzia, stale pytanie."""
-    return ask("Przygotuj krotki raport sytuacyjny dla wszystkich lotnisk: ranking, anomalie z ostatnich 2 godzin, co obserwowac.")
+    """Poranny raport sytuacyjny: LLM z narzędziami albo gotowy raport z danych."""
+    if os.environ.get("LLM_API_KEY", "").strip():
+        return ask("Przygotuj krótki raport sytuacyjny dla wszystkich lotnisk: ranking, "
+                   "anomalie z ostatnich 2 godzin, na co zwrócić uwagę.")
+    return _full_report()
 
 
 def ask(question: str, history: list[dict] | None = None) -> str:

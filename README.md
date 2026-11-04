@@ -50,7 +50,6 @@ Repo sklonowane na kazdej maszynie, ktora cos uruchamia (n1, n4, n5). Opcjonalny
 
 Bez klastra (demo): `pip install -r requirements.txt && python -m common.demo_data && streamlit run dashboard/app.py`.
 Asystent: `python -m agent "Dlaczego ORD ma opoznienia?"`.
-Testy: `python -m unittest anomalies.test_detector producers.test_producer anomalies.test_real_data`.
 
 Konfiguracja: `.env` (wzor `.env.example`): Kafka, prefiks tematow, klucze OpenSky i LLM. Nie commitujemy `.env`, danych ani kluczy.
 

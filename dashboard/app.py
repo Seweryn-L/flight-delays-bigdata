@@ -190,42 +190,65 @@ with tab_one:
         c2.metric("Opady", f"{w['precipitation']:.1f} mm")
         c3.metric("Zachmurzenie", f"{w['cloud_cover']:.0f}%")
 
-# ---------------------------------------------------------------- asystent
-with tab_ask:
-    st.subheader("Asystent dyżurnego")
-    if "chat" not in st.session_state:
-        st.session_state.chat = []
-    hist = st.session_state.chat
+# ---------------------------------------------------------------- asystent (okno modalne)
+if "chat" not in st.session_state:
+    st.session_state.chat = []
+hist = st.session_state.chat
+minutes = hours * 60                         # okno z panelu bocznego trafia do agenta
 
-    minutes = hours * 60                     # okno z panelu bocznego trafia do agenta
-    st.caption(f"Asystent analizuje ostatnie {hours} h dla wybranych lotnisk "
-               f"({', '.join(chosen)}). Zmienisz to w panelu bocznym.")
 
-    def _answer(question: str) -> None:
-        with st.spinner("Asystent czyta dane…"):
-            try:
-                reply = (report(minutes, chosen) if question == "__raport__"
-                         else ask(question, hist, minutes, chosen))
-            except TypeError:              # stary moduł agenta w pamięci procesu: bez okna i historii
-                reply = report() if question == "__raport__" else ask(question)
-        label = "Raport sytuacyjny" if question == "__raport__" else question
-        hist.extend([{"role": "user", "content": f"{label}  \n_(okno: {hours} h)_"},
-                     {"role": "assistant", "content": reply}])
+def _answer(question: str) -> None:
+    with st.spinner("Asystent czyta dane…"):
+        try:
+            reply = (report(minutes, chosen) if question == "__raport__"
+                     else ask(question, hist, minutes, chosen))
+        except TypeError:                    # stary moduł agenta w pamięci procesu: bez okna i historii
+            reply = report() if question == "__raport__" else ask(question)
+    label = "Raport sytuacyjny" if question == "__raport__" else question
+    hist.extend([{"role": "user", "content": f"{label}  \n_(okno: {hours} h)_"},
+                 {"role": "assistant", "content": reply}])
 
+
+@st.dialog("Asystent dyżurnego", width="large")
+def assistant_dialog():
+    st.caption(f"Analizuję ostatnie {hours} h dla: {', '.join(chosen)}. Zakres zmienisz w panelu bocznym.")
+    messages = st.container(height=430, border=False)     # przewijana rozmowa, pole pytania zawsze pod nią
+
+    pending = None
     c1, c2, c3 = st.columns(3)
     if c1.button("Raport sytuacyjny", width="stretch"):
-        _answer("__raport__")
-    if c2.button("Które lotnisko jest teraz najbardziej zagrożone?", width="stretch"):
-        _answer("Które lotnisko jest teraz najbardziej zagrożone i dlaczego?")
-    if c3.button("Co się dzieje z anomaliami?", width="stretch"):
-        _answer("Jakie anomalie wykryto i co one oznaczają?")
-    if q := st.chat_input("Zadaj pytanie, np. Dlaczego Chicago O'Hare (ORD) ma dziś opóźnienia?"):
-        _answer(q)
+        pending = "__raport__"
+    if c2.button("Najbardziej zagrożone?", width="stretch"):
+        pending = "Które lotnisko jest teraz najbardziej zagrożone i dlaczego?"
+    if c3.button("Anomalie", width="stretch"):
+        pending = "Jakie anomalie wykryto i co one oznaczają?"
+    with st.form("pytanie", clear_on_submit=True, border=False):
+        text = st.text_input("Pytanie", placeholder="np. Dlaczego Chicago O'Hare (ORD) ma dziś opóźnienia?",
+                             label_visibility="collapsed")
+        f1, f2 = st.columns([4, 1])
+        if f1.form_submit_button("Zapytaj", type="primary", width="stretch") and text.strip():
+            pending = text.strip()
+        if f2.form_submit_button("Wyczyść", width="stretch"):
+            hist.clear()
+    if pending:
+        _answer(pending)
 
-    for m in hist:
-        with st.chat_message(m["role"]):
-            st.markdown(m["content"])
-    if hist and st.button("Wyczyść rozmowę"):
-        st.session_state.chat = []
-        st.rerun()
+    with messages:                                         # najnowsza wymiana na górze, bez przewijania
+        if not hist:
+            st.markdown("Zadaj pytanie albo użyj przycisków poniżej. Mogę odpowiedzieć o zagrożeniu, "
+                        "przyczynach, anomaliach, pogodzie, trendzie, porównaniu lotnisk i zaleceniach.")
+        for i in range(len(hist) - 2, -1, -2):
+            for m in hist[i:i + 2]:
+                with st.chat_message(m["role"]):
+                    st.markdown(m["content"])
     st.caption("Asystent tylko czyta dane i doradza. Decyzje podejmuje człowiek.")
+
+
+with tab_ask:
+    st.subheader("Asystent dyżurnego")
+    st.write("Zapytaj o zagrożenie lotnisk, przyczyny opóźnień, anomalie, pogodę lub poproś o raport. "
+             "Rozmowa otwiera się w osobnym oknie, więc pole pytania jest zawsze na widoku.")
+    if st.button("Otwórz asystenta", type="primary"):
+        assistant_dialog()
+    if hist:
+        st.caption(f"Ostatnie pytanie: {hist[-2]['content'].splitlines()[0]}")

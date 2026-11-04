@@ -12,8 +12,8 @@ ANOMALY_NAMES = {
     "go_around": "Odejście na drugi krąg",
     "departure_drop": "Spadek liczby odlotów",
 }
-LEVEL_NAMES = {"low": "niskie", "medium": "średnie", "high": "wysokie"}
-REASON_NAMES = {"spokojnie": "spokojnie", "porywy wiatru": "porywy wiatru", "opady": "opady",
+LEVEL_NAMES = {"low": "pogoda sprzyja", "medium": "pogoda utrudnia", "high": "pogoda bardzo utrudnia"}
+REASON_NAMES = {"spokojnie": "brak istotnych czynników", "porywy wiatru": "porywy wiatru", "opady": "opady",
                 "zachmurzenie": "zachmurzenie"}
 
 _DETAIL = (

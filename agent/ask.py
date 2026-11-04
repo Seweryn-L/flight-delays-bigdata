@@ -62,7 +62,7 @@ def _report(question: str) -> str:
         lines.append(head)
         if (st.get("alert_age_min") or 0) > 15:
             lines.append(f"- ⚠ Dane nieświeże: ostatni alert sprzed {st['alert_age_min']} min")
-        lines.append(f"- Ryzyko pogodowe: {al['risk']:.2f} ({level_name(al['level'])}, {reason_name(al['reason'])})")
+        lines.append(f"- Wpływ pogody: {al['risk'] * 100:.0f}% ({level_name(al['level'])}; główny czynnik: {reason_name(al['reason'])})")
         if w:
             lines.append(f"- Pogoda: porywy {w.get('wind_gusts_10m'):.0f} km/h, opady {w.get('precipitation'):.1f} mm, "
                          f"zachmurzenie {w.get('cloud_cover'):.0f}%")

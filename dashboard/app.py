@@ -33,9 +33,9 @@ st.markdown(
 # jeden motyw: odcienie niebieskiego + szarość
 BLUES = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]
 DASHES = [[1, 0], [6, 3], [1, 0], [6, 3], [2, 2]]
-LEVEL_STYLE = {"niskie": "background-color:#eef3fb;color:#475569",
-               "średnie": "background-color:#c9dcfa;color:#1e3a8a",
-               "wysokie": "background-color:#1e3a8a;color:#ffffff"}
+LEVEL_STYLE = {"Pogoda sprzyja": "background-color:#eef3fb;color:#475569",
+               "Pogoda utrudnia": "background-color:#c9dcfa;color:#1e3a8a",
+               "Pogoda bardzo utrudnia": "background-color:#1e3a8a;color:#ffffff"}
 
 
 @st.cache_data(ttl=20)
@@ -116,21 +116,33 @@ with tab_over:
         table = table.join(wx[["wind_gusts_10m", "precipitation"]])
     table = table.sort_values("delay_prob" if table["delay_prob"].notna().any() else "risk", ascending=False)
     table.index = [airport_label(a) for a in table.index]
-    table["level"] = table["level"].map(level_name)
+    table["level"] = table["level"].map(level_name).str.capitalize()
     table["reason"] = table["reason"].map(reason_name).str.capitalize()
-    table = table.rename(columns={"delay_prob": "Szansa opóźnienia", "risk": "Ryzyko pogodowe", "level": "Poziom",
-                                  "reason": "Główna przyczyna", "aircraft": "Samoloty",
-                                  "wind_gusts_10m": "Porywy", "precipitation": "Opady"})
+    table = table.rename(columns={
+        "delay_prob": "Szansa opóźnienia odlotu", "risk": "Wpływ pogody", "level": "Ocena pogody",
+        "reason": "Główny czynnik", "aircraft": "Samoloty w pobliżu",
+        "wind_gusts_10m": "Porywy wiatru", "precipitation": "Opady"})
     table.index.name = "Lotnisko"
     cfg = {
-        "Szansa opóźnienia": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
-        "Ryzyko pogodowe": st.column_config.NumberColumn(format="%.2f"),
-        "Samoloty": st.column_config.NumberColumn(format="%d"),
-        "Porywy": st.column_config.NumberColumn(format="%.0f km/h"),
+        "Szansa opóźnienia odlotu": st.column_config.ProgressColumn(
+            format="percent", min_value=0, max_value=1,
+            help="Prawdopodobieństwo, że odlot z tego lotniska opóźni się o ponad 15 minut. "
+                 "Wynik modelu uczonego na danych z 2015 r., traktuj go orientacyjnie."),
+        "Wpływ pogody": st.column_config.NumberColumn(
+            format="percent", help="Prosty wskaźnik z porywów wiatru, opadów i zachmurzenia: "
+                                   "0% = pogoda bez znaczenia, 100% = bardzo trudne warunki."),
+        "Ocena pogody": st.column_config.TextColumn(
+            help="Opis wpływu pogody: poniżej 33% pogoda sprzyja, 33-66% utrudnia, od 66% bardzo utrudnia."),
+        "Główny czynnik": st.column_config.TextColumn(help="Składnik pogody, który najbardziej podnosi wskaźnik."),
+        "Samoloty w pobliżu": st.column_config.NumberColumn(
+            format="%d", help="Liczba różnych samolotów widzianych w okolicy lotniska w ostatnich 5 minutach."),
+        "Porywy wiatru": st.column_config.NumberColumn(format="%.0f km/h"),
         "Opady": st.column_config.NumberColumn(format="%.1f mm"),
     }
-    styled = table.style.map(lambda v: LEVEL_STYLE.get(v, ""), subset=["Poziom"])
+    styled = table.style.map(lambda v: LEVEL_STYLE.get(v, ""), subset=["Ocena pogody"])
     st.dataframe(styled, column_config={k: v for k, v in cfg.items() if k in table.columns}, width="stretch")
+    st.caption("Najedź na nazwę kolumny, żeby zobaczyć jej opis. Wpływ pogody: poniżej 33% pogoda sprzyja, "
+               "33–66% utrudnia, od 66% bardzo utrudnia.")
 
     st.subheader("2. Szansa opóźnienia w czasie")
     st.caption("Prawdopodobieństwo, że typowy odlot spóźni się o ponad 15 minut (model uczony na danych z 2015 r.).")
@@ -169,7 +181,7 @@ with tab_one:
     st.subheader(f"4. Model i wskaźnik pogodowy: {airport_label(sel)}")
     one = view[view["airport"] == sel][["time", "delay_prob", "risk"]].melt("time", var_name="series")
     one["series"] = one["series"].map({"delay_prob": "Szansa opóźnienia (model)",
-                                       "risk": "Ryzyko pogodowe (reguły)"})
+                                       "risk": "Wpływ pogody (prosty wskaźnik)"})
     st.altair_chart(line_chart(one.dropna(), height=300), width="stretch")
     if not weather.empty and sel in set(weather["airport"]):
         w = weather[weather["airport"] == sel].sort_values("ts").iloc[-1]

@@ -212,8 +212,6 @@ def _answer(question: str) -> None:
 @st.fragment                                  # interakcje odświeżają tylko panel, strona się nie przewija
 def assistant_panel():
     st.caption(f"Analizuję ostatnie {hours} h dla: {', '.join(chosen)}. Zakres zmienisz w panelu bocznym.")
-    messages = st.container(height=460, border=True)      # okno rozmowy; pole pytania jest tuż pod nim
-
     pending = None
     c1, c2, c3 = st.columns(3)
     if c1.button("Raport sytuacyjny", width="stretch"):
@@ -233,14 +231,22 @@ def assistant_panel():
     if pending:
         _answer(pending)
 
-    with messages:                                         # najnowsza wymiana na górze, bez przewijania
-        if not hist:
-            st.markdown("Zadaj pytanie albo użyj przycisków poniżej. Mogę odpowiedzieć o zagrożeniu, "
-                        "przyczynach, anomaliach, pogodzie, trendzie, porównaniu lotnisk i zaleceniach.")
-        for i in range(len(hist) - 2, -1, -2):
-            for m in hist[i:i + 2]:
-                with st.chat_message(m["role"]):
-                    st.markdown(m["content"])
+    # Najnowsza wymiana jest zawsze pod polem pytania (bez wewnętrznego przewijania), starsze są zwinięte.
+    if not hist:
+        st.markdown("Zadaj pytanie albo użyj przycisków powyżej. Mogę odpowiedzieć o zagrożeniu, "
+                    "przyczynach, anomaliach, pogodzie, trendzie, porównaniu lotnisk i zaleceniach.")
+    else:
+        for m in hist[-2:]:
+            with st.chat_message(m["role"]):
+                st.markdown(m["content"])
+        older = [hist[i:i + 2] for i in range(len(hist) - 4, -1, -2)]      # od najnowszych do najstarszych
+        if older:
+            with st.expander(f"Wcześniejsze pytania ({len(older)})"):
+                for pair in older:
+                    with st.chat_message("user"):
+                        st.markdown(pair[0]["content"])
+                    with st.chat_message("assistant"):
+                        st.markdown(pair[1]["content"])
     st.caption("Asystent tylko czyta dane i doradza. Decyzje podejmuje człowiek.")
 
 

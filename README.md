@@ -23,7 +23,8 @@ Z historii lotow i pogody uczymy model, kiedy pogoda opoznia odloty. Na zywo lic
 | anomalies/ | reguly: krazenie, drugi krag, spadek odlotow |
 | agent/ | asystent dyzurnego: narzedzia tylko do odczytu, LLM opcjonalny |
 | dashboard/ | Streamlit: 4 wizualizacje i pole pytania do agenta |
-| common/ | wspolny odczyt Kafki + dane demo |
+| storage/ | zapis alertow, anomalii i pogody z Kafki do PostgreSQL (historia) |
+| common/ | wspolny odczyt danych (PostgreSQL, Kafka lub demo) |
 | docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu) |
 
 ## Klaster (n1-n5, instalacja bezposrednia, bez Dockera)
@@ -44,6 +45,7 @@ Repo sklonowane na kazdej maszynie, ktora cos uruchamia (n1, n4, n5). Opcjonalny
 | 3. model (wsad) | n1 | `infra/train.sh` (potrzebuje `data/raw/...`, patrz `batch/fetch_data.py`) |
 | 4. strumien | n1 | `infra/stream.sh` (w tmux) |
 | 5. dane na zywo | n4 | `infra/ingest.sh start` (stop: `stop`, kontrola: `status`) |
+| 5b. baza (raz) | n5 | `infra/db_setup.sh` (sudo), potem wpisz `PG_DSN=...` do `.env` na n4 i n5 |
 | 6. dashboard | n5 | `infra/dashboard.sh` -> http://n5:8501 |
 
 Bez klastra (demo): `pip install -r requirements.txt && python -m common.demo_data && streamlit run dashboard/app.py`.

@@ -74,7 +74,10 @@ def _from_kafka(topic: str, limit: int) -> list[dict]:
 
 
 def read_topic(topic: str, limit: int = 500) -> list[dict]:
-    """Ostatnie ~limit wiadomosci z kazdej partycji tematu (z prefiksem TOPIC_PREFIX), posortowane po ts."""
+    """Zrodlo: PostgreSQL (PG_DSN, ostatnie 24 h), inaczej Kafka (ostatnie ~limit na partycje), inaczej fixtures."""
+    if os.environ.get("PG_DSN", "").strip() and topic in ("alerts", "anomalies", "weather.current"):
+        from common import db
+        return db.fetch(topic)
     if os.environ.get("KAFKA_BOOTSTRAP", "").strip():
         rows = _from_kafka(os.environ.get("TOPIC_PREFIX", "") + topic, limit)
     else:
@@ -83,4 +86,4 @@ def read_topic(topic: str, limit: int = 500) -> list[dict]:
 
 
 def demo_mode() -> bool:
-    return not os.environ.get("KAFKA_BOOTSTRAP", "").strip()
+    return not (os.environ.get("KAFKA_BOOTSTRAP", "").strip() or os.environ.get("PG_DSN", "").strip())

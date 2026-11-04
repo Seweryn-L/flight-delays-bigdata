@@ -30,10 +30,12 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-PALETTE = ["#2563eb", "#0d9488", "#f59e0b", "#9333ea", "#64748b"]
-LEVEL_STYLE = {"niskie": "background-color:#e8f5ee;color:#1b7a46",
-               "średnie": "background-color:#fff4dd;color:#9a6700",
-               "wysokie": "background-color:#fde4e4;color:#b42318"}
+# jeden motyw: odcienie niebieskiego + szarość
+BLUES = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]
+DASHES = [[1, 0], [6, 3], [1, 0], [6, 3], [2, 2]]
+LEVEL_STYLE = {"niskie": "background-color:#eef3fb;color:#475569",
+               "średnie": "background-color:#c9dcfa;color:#1e3a8a",
+               "wysokie": "background-color:#1e3a8a;color:#ffffff"}
 
 
 @st.cache_data(ttl=20)
@@ -45,6 +47,8 @@ def load():
 def line_chart(df: pd.DataFrame, color_title: str = "", percent: bool = True, height: int = 300):
     """df: kolumny time, series, value (0-1)."""
     series = sorted(df["series"].unique())
+    colors = ["#94a3b8", "#2563eb"] if len(series) == 2 else BLUES[: len(series)]
+    dashes = [[1, 0]] * 2 if len(series) == 2 else DASHES[: len(series)]
     return (
         alt.Chart(df).mark_line(strokeWidth=2, interpolate="monotone")
         .encode(
@@ -52,8 +56,9 @@ def line_chart(df: pd.DataFrame, color_title: str = "", percent: bool = True, he
             y=alt.Y("value:Q", title=None, axis=alt.Axis(format="%" if percent else ".2f", tickCount=5),
                     scale=alt.Scale(domainMin=0)),
             color=alt.Color("series:N", title=color_title or None,
-                            scale=alt.Scale(domain=series, range=(PALETTE * 3)[: len(series)]),
+                            scale=alt.Scale(domain=series, range=colors),
                             legend=alt.Legend(orient="bottom", labelLimit=320)),
+            strokeDash=alt.StrokeDash("series:N", scale=alt.Scale(domain=series, range=dashes), legend=None),
             tooltip=[alt.Tooltip("time:T", format="%H:%M", title="Czas (UTC)"),
                      alt.Tooltip("series:N", title="Seria"),
                      alt.Tooltip("value:Q", format=".0%" if percent else ".2f", title="Wartość")],
@@ -145,7 +150,7 @@ with tab_an:
                 .encode(x=alt.X("Lotnisko:N", title=None, axis=alt.Axis(labelAngle=0, labelLimit=170)),
                         y=alt.Y("Liczba:Q", title=None, axis=alt.Axis(tickMinStep=1)),
                         color=alt.Color("Typ:N", title=None, legend=alt.Legend(orient="bottom"),
-                                        scale=alt.Scale(range=["#2563eb", "#f59e0b", "#64748b"])),
+                                        scale=alt.Scale(range=["#1e3a8a", "#60a5fa", "#cbd5e1"])),
                         tooltip=["Lotnisko", "Typ", "Liczba"])
                 .properties(height=300).configure_view(strokeWidth=0)
                 .configure_axis(labelColor="#52606d", domainColor="#d9dde2", tickColor="#d9dde2", grid=False))
@@ -182,7 +187,13 @@ with tab_ask:
 
     def _answer(question: str) -> None:
         with st.spinner("Asystent czyta dane…"):
-            reply = report() if question == "__raport__" else ask(question, hist)
+            if question == "__raport__":
+                reply = report()
+            else:
+                try:
+                    reply = ask(question, hist)
+                except TypeError:          # stary moduł agenta w pamięci procesu: bez historii
+                    reply = ask(question)
         label = "Raport sytuacyjny" if question == "__raport__" else question
         hist.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
 

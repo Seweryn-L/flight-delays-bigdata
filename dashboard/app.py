@@ -43,7 +43,11 @@ table = table.sort_values("delay_prob" if table["delay_prob"].notna().any() else
 table = table.rename(columns={"delay_prob": "szansa opoznienia", "risk": "ryzyko pogodowe", "level": "poziom",
                               "reason": "glowna przyczyna", "aircraft": "samoloty",
                               "wind_gusts_10m": "porywy km/h", "precipitation": "opady mm"})
-st.dataframe(table.style.format({"szansa opoznienia": "{:.0%}"}, na_rep="-"), width="stretch")
+table.index.name = "lotnisko"
+fmt = {"szansa opoznienia": "{:.0%}", "ryzyko pogodowe": "{:.2f}", "samoloty": "{:.0f}",
+       "porywy km/h": "{:.0f}", "opady mm": "{:.1f}"}
+st.dataframe(table.style.format({k: v for k, v in fmt.items() if k in table.columns}, na_rep="-"),
+             width="stretch")
 
 left, right = st.columns(2)
 with left:  # 2. WYKRES: predykcja w czasie

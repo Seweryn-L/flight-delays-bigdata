@@ -21,7 +21,7 @@ st.markdown(
       .block-container {padding-top: 2.2rem; max-width: 1200px;}
       h1 {font-weight: 650; letter-spacing: -0.02em; font-size: 1.9rem !important;}
       h2, h3 {font-weight: 600; letter-spacing: -0.01em;}
-      [data-testid="stSidebar"] {border-right: 1px solid #e6e8eb;}
+      [data-testid="stSidebar"] {border-right: 1px solid #e7e5e4;}
       [data-testid="stMetricValue"] {font-size: 1.5rem;}
       .stTabs [data-baseweb="tab-list"] {gap: 1.4rem;}
       #MainMenu, footer {visibility: hidden;}
@@ -30,12 +30,12 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# jeden motyw: odcienie niebieskiego + szarość
-BLUES = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]
+# jeden motyw: odcienie pomarańczowego + ciepła szarość
+ACCENTS = ["#9a3412", "#ea580c", "#f97316", "#fb923c", "#fdba74"]
 DASHES = [[1, 0], [6, 3], [1, 0], [6, 3], [2, 2]]
-LEVEL_STYLE = {"Pogoda sprzyja": "background-color:#eef3fb;color:#475569",
-               "Pogoda utrudnia": "background-color:#c9dcfa;color:#1e3a8a",
-               "Pogoda bardzo utrudnia": "background-color:#1e3a8a;color:#ffffff"}
+LEVEL_STYLE = {"Pogoda sprzyja": "background-color:#fff7ed;color:#78716c",
+               "Pogoda utrudnia": "background-color:#fed7aa;color:#9a3412",
+               "Pogoda bardzo utrudnia": "background-color:#9a3412;color:#ffffff"}
 
 
 @st.cache_data(ttl=20)
@@ -47,7 +47,7 @@ def load():
 def line_chart(df: pd.DataFrame, color_title: str = "", percent: bool = True, height: int = 300):
     """df: kolumny time, series, value (0-1)."""
     series = sorted(df["series"].unique())
-    colors = ["#94a3b8", "#2563eb"] if len(series) == 2 else BLUES[: len(series)]
+    colors = ["#a8a29e", "#ea580c"] if len(series) == 2 else ACCENTS[: len(series)]
     dashes = [[1, 0]] * 2 if len(series) == 2 else DASHES[: len(series)]
     return (
         alt.Chart(df).mark_line(strokeWidth=2, interpolate="monotone")
@@ -64,7 +64,7 @@ def line_chart(df: pd.DataFrame, color_title: str = "", percent: bool = True, he
                      alt.Tooltip("value:Q", format=".0%" if percent else ".2f", title="Wartość")],
         )
         .properties(height=height).configure_view(strokeWidth=0)
-        .configure_axis(labelColor="#52606d", domainColor="#d9dde2", tickColor="#d9dde2")
+        .configure_axis(labelColor="#57534e", domainColor="#e7e5e4", tickColor="#e7e5e4")
     )
 
 
@@ -162,10 +162,10 @@ with tab_an:
                 .encode(x=alt.X("Lotnisko:N", title=None, axis=alt.Axis(labelAngle=0, labelLimit=170)),
                         y=alt.Y("Liczba:Q", title=None, axis=alt.Axis(tickMinStep=1)),
                         color=alt.Color("Typ:N", title=None, legend=alt.Legend(orient="bottom"),
-                                        scale=alt.Scale(range=["#1e3a8a", "#60a5fa", "#cbd5e1"])),
+                                        scale=alt.Scale(range=["#9a3412", "#fb923c", "#d6d3d1"])),
                         tooltip=["Lotnisko", "Typ", "Liczba"])
                 .properties(height=300).configure_view(strokeWidth=0)
-                .configure_axis(labelColor="#52606d", domainColor="#d9dde2", tickColor="#d9dde2", grid=False))
+                .configure_axis(labelColor="#57534e", domainColor="#e7e5e4", tickColor="#e7e5e4", grid=False))
         st.altair_chart(bars, width="stretch")
         with st.expander("Szczegóły ostatnich anomalii"):
             det = an_view.sort_values("ts", ascending=False).head(30)

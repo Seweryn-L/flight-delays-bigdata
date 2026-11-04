@@ -45,8 +45,23 @@ def _report(question: str) -> str:
     rank = ranking()
     if not rank:
         return "Brak alertów w systemie. Sprawdź, czy działa strumień (`infra/stream.sh`)."
-    chosen = [a for a in AIRPORTS if a in question.upper()] or [rank[0]["airport"]]
+    chosen = [a for a in AIRPORTS if a in question.upper()]
     minutes = _minutes(question)
+    if "anomali" in question.lower() and not chosen:          # pytanie ogólne o anomalie
+        lines = [f"**Anomalie z ostatnich {minutes} min:**"]
+        for r in rank:
+            an = recent_anomalies(r["airport"], minutes)
+            if an:
+                kinds = ", ".join(f"{anomaly_name(k).lower()} ×{sum(1 for x in an if x['type'] == k)}"
+                                  for k in dict.fromkeys(x["type"] for x in an))
+                lines.append(f"- **{airport_label(r['airport'])}**: {kinds}")
+        if len(lines) == 1:
+            lines.append("- brak wykrytych anomalii")
+        lines += ["", "_Krążenie i odejścia na drugi krąg bywają skutkiem pogody lub zatłoczenia; "
+                      "szczegóły w zakładce Anomalie. Decyzję podejmuje dyżurny._"]
+        return "
+".join(lines)
+    chosen = chosen or [rank[0]["airport"]]
     lines = ["**Ranking zagrożenia opóźnieniami:** "
              + " · ".join(f"{airport_label(r['airport'])} {_pct(r['delay_prob'])}" for r in rank)]
     for a in chosen:

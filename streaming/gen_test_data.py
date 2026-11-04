@@ -4,9 +4,9 @@ wysyla do tematow <prefix>opensky.states i <prefix>weather.current dla lotnisk
 z contracts/airports.json. porywy wiatru rosna i opadaja, zeby ryzyko sie zmienialo.
 
 instalacja (raz, na n1, w osobnym srodowisku):
-  python3 -m venv ~/os-a/venv && ~/os-a/venv/bin/pip install confluent-kafka
+  python3 -m venv ~/venv-gen && ~/venv-gen/bin/pip install confluent-kafka
 uruchomienie:
-  ~/os-a/venv/bin/python streaming/gen_test_data.py --prefix dev-a-
+  ~/venv-gen/bin/python streaming/gen_test_data.py --prefix dev-
 """
 import argparse
 import json
@@ -58,13 +58,13 @@ def fake_weather(airport: dict, now: int, phase: float) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prefix", default="dev-a-", help="prefiks tematow, domyslnie testowy")
+    ap.add_argument("--prefix", default="dev-", help="prefiks tematow, domyslnie testowy")
     ap.add_argument("--interval", type=float, default=5.0, help="sekundy miedzy seriami stanow")
     ap.add_argument("--weather-every", type=int, default=2, help="co ile serii pogoda")
     args = ap.parse_args()
 
     if args.prefix == "":
-        raise SystemExit("pusty prefiks zalalby tematy produkcyjne danymi testowymi, podaj np. dev-a-")
+        raise SystemExit("pusty prefiks zalalby tematy produkcyjne danymi testowymi, podaj np. dev-")
 
     p = Producer({"bootstrap.servers": BOOTSTRAP})
     n = 0

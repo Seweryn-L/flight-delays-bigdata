@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# zatrzymanie klastra w odwrotnej kolejnosci, uruchamiac na n1, tylko osoba A
+# zatrzymanie klastra w odwrotnej kolejnosci, uruchamiac na n1
 # nie testowane na klastrze, przy pierwszym uzyciu obserwuj wynik
 set -uo pipefail
 

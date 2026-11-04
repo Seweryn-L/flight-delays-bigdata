@@ -1,4 +1,4 @@
-"""Wsad, normy ruchu i model opóźnienia odlotu. Osoba B.
+"""Wsad, normy ruchu i model opóźnienia odlotu. .
 
 Próbka na laptopie, zanim wstanie klaster:
 
@@ -55,7 +55,7 @@ HDFS_PATHS = {
     "curated": "/data/curated/flights_weather",
     "baseline": "/data/curated/baseline",
     "model": "/models/delay_gbt",
-    "metrics": "/dev/b/metrics.json",
+    "metrics": "/data/metrics/metrics.json",
 }
 
 KAGGLE_COLUMNS = {
@@ -90,7 +90,7 @@ def split_months(features: dict) -> tuple[list[int], list[int]]:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Trening modelu opóźnień, osoba B")
+    parser = argparse.ArgumentParser(description="Trening modelu opóźnień")
     parser.add_argument("--local", action="store_true", help="Spark local[*] na laptopie")
     parser.add_argument("--sample", type=int, default=0, help="Liczba wierszy po joinie, 0 = całość")
     parser.add_argument("--flights", default="")
@@ -140,7 +140,7 @@ def load_contract(features_path: str, airports_path: str) -> tuple[dict, list[st
 
 
 def spark_session(local: bool) -> SparkSession:
-    builder = SparkSession.builder.appName("osoba-b-delay-gbt")
+    builder = SparkSession.builder.appName("delay-gbt-train")
     if local:
         builder = (
             builder.master("local[*]")

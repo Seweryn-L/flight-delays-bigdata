@@ -8,10 +8,4 @@ out/
 *.jsonl
 *.log
 .DS_Store
-# dane, modele i narzedzia lokalne B (duze pliki), hasla do maszyn
 data/
-model/*/
-.tools/
-maszyny wirtualne.txt
-*.parquet
-credentials.json

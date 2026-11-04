@@ -1,5 +1,5 @@
 #!/bin/bash
-# Osoba B, po wiadomości A „klaster stoi”. Uruchamiać na n1 z katalogu repo.
+# Trening modelu na klastrze (wsad). Uruchamiac na n1 z katalogu repo, gdy klaster stoi (infra/status.sh).
 # Nie startuje HDFS, Kafki ani Sparka. Pełne ścieżki, bo SSH bez logowania ma puste PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ export SPARK_HOME="${SPARK_HOME:-$HOME/cluster/spark}"
 export HADOOP_CONF_DIR="${HADOOP_CONF_DIR:-$HADOOP_HOME/etc/hadoop}"
 export PYSPARK_PYTHON="${PYSPARK_PYTHON:-python3}"
 
-"$HDFS" dfs -mkdir -p /data/raw/flights /data/raw/weather /data/curated /models /dev/b
+"$HDFS" dfs -mkdir -p /data/raw/flights /data/raw/weather /data/curated /models /data/metrics
 
 if [[ -f data/raw/flights/flights.csv ]]; then
   "$HDFS" dfs -put -f data/raw/flights/flights.csv /data/raw/flights/
@@ -36,7 +36,7 @@ if [[ -f data/raw/weather/weather_hourly.csv ]]; then
   "$HDFS" dfs -put -f data/raw/weather/weather_hourly.csv /data/raw/weather/
 fi
 "$HDFS" dfsadmin -report | grep -E "Live datanodes"
-VENV="$HOME/os-b/venv"
+VENV="$HOME/venv-train"
 if [[ ! -x "$VENV/bin/python" ]]; then
   python3 -m venv "$VENV"
 fi

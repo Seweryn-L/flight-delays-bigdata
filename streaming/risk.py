@@ -6,16 +6,7 @@ bez --model: tylko reguly (risk, level, reason). pole ts to czas emisji alertu, 
 z --model: dodatkowo delay_prob, czyli prawdopodobienstwo opoznienia odlotu >15 min z modelu
 GBT od B (contracts/features.json). risk i level zostaja z regul, delay_prob jest polem dodatkowym.
 
-uruchomienie na n1:
-  spark-submit --master spark://n1:7077 --total-executor-cores 8 --executor-cores 2 \
-    --executor-memory 4g --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 \
-    streaming/risk.py
-test na tematach dev-a-*:
-  ... streaming/risk.py --prefix dev-a- --checkpoint hdfs://n1:9000/dev/a/ckpt
-z modelem (sterownik potrzebuje numpy<2 i setuptools w venv):
-  PYSPARK_DRIVER_PYTHON=$HOME/venv-a/bin/python PYSPARK_PYTHON=python3 spark-submit ... \
-    streaming/risk.py --prefix dev-a- --checkpoint hdfs://n1:9000/dev/a/ckpt-v2 \
-    --model hdfs://n1:9000/models/delay_gbt
+uruchomienie na n1: infra/stream.sh [prefix]  (z modelem /models/delay_gbt; bez modelu: MODEL= infra/stream.sh)
 """
 import argparse
 
@@ -180,7 +171,7 @@ def to_alert_json(df: DataFrame) -> DataFrame:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prefix", default="", help="prefiks tematow, np. dev-a- do testow")
+    ap.add_argument("--prefix", default="", help="prefiks tematow, np. dev- do testow")
     ap.add_argument("--checkpoint", default="hdfs://n1:9000/checkpoints/streaming-v1")
     ap.add_argument("--trigger", default="30 seconds")
     ap.add_argument("--model", default="", help="sciezka do PipelineModel od B, np. hdfs://n1:9000/models/delay_gbt")

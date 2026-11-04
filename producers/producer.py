@@ -1,11 +1,10 @@
-"""Producent C: OpenSky (co 120 s) + Open-Meteo (co 4 min) -> pliki JSONL albo Kafka.
+"""Producent: OpenSky (co 120 s) + Open-Meteo (co 4 min) -> pliki JSONL albo Kafka.
 
 Lokalnie (zapis do out/*.jsonl):   python producers/producer.py
 Test bez API:                      python producers/producer.py --replay producers/tests_data/opensky_sample.json --once
-Kafka, tematy testowe dev-c-*:     SINK=kafka python producers/producer.py
-Kafka, tematy produkcyjne:         SINK=kafka python producers/producer.py --prod
-                                   (opensky.states i weather.current; najpierw sprawdz tematy dev-c-*)
-Dane logowania OpenSky: credentials.json w katalogu repo albo ~/os-c/.env (patrz docs/c.md).
+Kafka, tematy produkcyjne:         python producers/producer.py --sink kafka
+Kafka, tematy testowe dev-*:       python producers/producer.py --sink kafka --prefix dev-
+Dane logowania OpenSky: credentials.json w katalogu repo albo .env (patrz .env.example).
 """
 import argparse
 import json
@@ -18,7 +17,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-for p in (Path.home() / "os-c" / ".env", Path(__file__).parent / ".env"):
+for p in (Path(__file__).resolve().parent.parent / ".env", Path(__file__).parent / ".env"):
     if p.exists():
         load_dotenv(p)
 
@@ -43,25 +42,22 @@ OUT = Path(__file__).resolve().parent.parent / "out"
 STOP = {"now": False}
 
 
-def topic_names(prod):
-    """Tematy: produkcyjne albo testowe z prefiksem osoby (dev-c-), zgodnie z instrukcja."""
-    if prod:
-        return {"opensky": "opensky.states", "weather": "weather.current"}
-    return {"opensky": os.getenv("TOPIC_OPENSKY", "dev-c-opensky.states"),
-            "weather": os.getenv("TOPIC_WEATHER", "dev-c-weather.current")}
+def topic_names(prefix=""):
+    """Tematy z contracts/topics.md; prefiks (np. dev-) pozwala testowac obok produkcji."""
+    return {"opensky": prefix + "opensky.states", "weather": prefix + "weather.current"}
 
 
 class Sink:
     """Zapis do plikow JSONL (domyslnie) albo na Kafke."""
 
-    def __init__(self, mode=None, prod=False):
+    def __init__(self, mode=None, prefix=""):
         self.mode = mode or os.getenv("SINK", "file")
         self.errors = 0
         if self.mode == "kafka":
             from confluent_kafka import Producer
             self.p = Producer({"bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP", "n1:9092,n2:9092,n3:9092"),
                                "linger.ms": 50})
-            self.topics = topic_names(prod)
+            self.topics = topic_names(prefix)
         else:
             OUT.mkdir(exist_ok=True)
 
@@ -94,7 +90,7 @@ class OpenSky:
         self.secret = os.getenv("OPENSKY_CLIENT_SECRET")
         if not (self.cid and self.secret):
             root = Path(__file__).resolve().parent.parent
-            for f in (root / "credentials.json", Path.home() / "os-c" / "credentials.json"):
+            for f in (root / "credentials.json", Path.home() / "credentials.json"):
                 if f.exists():
                     j = json.loads(f.read_text())
                     self.cid = j.get("clientId") or j.get("client_id")
@@ -176,7 +172,7 @@ def main():
     ap.add_argument("--once", action="store_true", help="jeden cykl i koniec")
     ap.add_argument("--save-raw", action="store_true", help="zapisuj surowe odpowiedzi OpenSky do out/raw/")
     ap.add_argument("--sink", choices=["file", "kafka"], help="gdzie pisac (domyslnie z SINK, a bez niego: file)")
-    ap.add_argument("--prod", action="store_true", help="tematy produkcyjne zamiast dev-c-* (tylko z --sink kafka)")
+    ap.add_argument("--prefix", default=os.getenv("TOPIC_PREFIX", ""), help="prefiks tematow Kafki, np. dev- (puste = produkcja)")
     args = ap.parse_args()
 
     STOP["now"] = False
@@ -186,7 +182,7 @@ def main():
         except ValueError:                           # nie glowny watek (testy)
             pass
 
-    sink, osky = Sink(args.sink, args.prod), OpenSky()
+    sink, osky = Sink(args.sink, args.prefix), OpenSky()
     if sink.mode == "kafka":
         print(f"Kafka: {sink.topics}", flush=True)
     interval = OPENSKY_EVERY

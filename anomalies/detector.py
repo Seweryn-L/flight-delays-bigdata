@@ -1,4 +1,4 @@
-"""Detektor anomalii (osoba C).
+"""Detektor anomalii.
 
 Czyta wiadomosci z tematow `opensky.states` i `weather.current` (schematy: contracts/schemas.json)
 i zapisuje wykryte anomalie w formacie tematu `anomalies`:
@@ -8,16 +8,16 @@ Dla anomalii calego lotniska (`departure_drop`) `icao24` jest null.
 Reguly (progi na gorze pliku, do dostrojenia na danych):
   holding         - krazenie: suma zmian true_track > 300 stopni w 10 min, nisko, w powietrzu
   go_around       - drugi krag: zejscie ponizej ~300 m nad lotniskiem, potem dodatni vertical_rate
-  departure_drop  - spadek odlotow w oknie 15 min wzgledem WLASNEJ mediany z historii. Normy od B
+  departure_drop  - spadek odlotow w oknie 15 min wzgledem WLASNEJ mediany z historii. Normy z wsadu
                     (/data/curated/baseline) daja tylko KSZTALT doby (godzina x dzien tygodnia),
                     poziom liczy sie z danych OpenSky, bo OpenSky widzi tylko czesc samolotow.
 Dane pogodowe z `weather.current` dopisuja do opisu anomalii kontekst (porywy, opady).
 
 Uzycie (z katalogu glownego repo):
   python anomalies/detector.py --file out/opensky.jsonl --weather out/weather.jsonl     # offline
-  python anomalies/detector.py --kafka                      # tematy testowe dev-c-*
-  python anomalies/detector.py --kafka --prod               # opensky.states, weather.current -> anomalies
-  dodatkowo: --baseline out/baseline.jsonl                  # normy B (hdfs dfs -getmerge /data/curated/baseline ...)
+  python anomalies/detector.py --kafka                      # opensky.states, weather.current -> anomalies
+  python anomalies/detector.py --kafka --prefix dev-        # to samo na tematach testowych dev-*
+  dodatkowo: --baseline out/baseline.jsonl                  # normy z wsadu (hdfs dfs -getmerge /data/curated/baseline ...)
 """
 import argparse
 import json
@@ -281,12 +281,10 @@ class Detector:
 
 
 # --- wejscie/wyjscie -----------------------------------------------------------
-def topic_names(prod):
-    """(wejscie samoloty, wejscie pogoda, wyjscie anomalie, group.id). Testy na tematach dev-c-*."""
-    if prod:
-        return "opensky.states", "weather.current", "anomalies", "c-anomalies"
-    return (os.getenv("TOPIC_IN", "dev-c-opensky.states"), os.getenv("TOPIC_WEATHER_IN", "dev-c-weather.current"),
-            os.getenv("TOPIC_ANOMALIES", "dev-c-anomalies"), os.getenv("GROUP_ID", "dev-c-anomalies"))
+def topic_names(prefix=""):
+    """(wejscie samoloty, wejscie pogoda, wyjscie anomalie, group.id). Prefiks np. dev- do testow."""
+    return (prefix + "opensky.states", prefix + "weather.current", prefix + "anomalies",
+            prefix + "anomaly-detector")
 
 
 def _read_jsonl(path):
@@ -338,10 +336,10 @@ def run_file(src, dst, state, weather=None, baseline=None):
     return found
 
 
-def run_kafka(state, prod=False, baseline=None, consumer=None, producer=None, max_idle=None):
+def run_kafka(state, prefix="", baseline=None, consumer=None, producer=None, max_idle=None):
     """Zwykly konsument w Pythonie (bez Sparka). `consumer`/`producer` do wstrzykniecia w testach,
     `max_idle`: konczy po tylu pustych odczytach z rzedu (None = dziala az do SIGTERM/Ctrl+C)."""
-    t_in, t_wx, t_out, group = topic_names(prod)
+    t_in, t_wx, t_out, group = topic_names(prefix)
     boot = os.getenv("KAFKA_BOOTSTRAP", "n1:9092,n2:9092,n3:9092")
     if consumer is None or producer is None:
         from confluent_kafka import Consumer, Producer
@@ -366,7 +364,7 @@ def run_kafka(state, prod=False, baseline=None, consumer=None, producer=None, ma
             print(f"blad dostarczenia anomalii: {err}", file=sys.stderr, flush=True)
 
     n = idle = 0
-    print(f"detektor: {t_in}, {t_wx} -> {t_out} (group {group}, normy B: {'tak' if baseline else 'nie'})", flush=True)
+    print(f"detektor: {t_in}, {t_wx} -> {t_out} (group {group}, normy: {'tak' if baseline else 'nie'})", flush=True)
     try:
         while not stop["now"]:
             msg = consumer.poll(1.0)
@@ -406,13 +404,13 @@ def main():
     ap.add_argument("--weather", help="plik JSONL z weather.current (tryb offline, opcjonalnie)")
     ap.add_argument("--out", default="out/anomalies.jsonl")
     ap.add_argument("--kafka", action="store_true")
-    ap.add_argument("--prod", action="store_true", help="tematy produkcyjne zamiast dev-c-*")
-    ap.add_argument("--baseline", help="normy od B (JSONL albo katalog Spark) jako ksztalt doby")
+    ap.add_argument("--prefix", default=os.getenv("TOPIC_PREFIX", ""), help="prefiks tematow Kafki, np. dev- (puste = produkcja)")
+    ap.add_argument("--baseline", help="normy z wsadu (JSONL albo katalog Spark) jako ksztalt doby")
     ap.add_argument("--state", default="out/departure_history.json",
                     help="plik z historia odlotow (wlasna norma), zeby przetrwala restart")
     a = ap.parse_args()
     if a.kafka:
-        run_kafka(a.state, a.prod, a.baseline)
+        run_kafka(a.state, a.prefix, a.baseline)
     elif a.file:
         run_file(a.file, a.out, a.state, a.weather, a.baseline)
     else:

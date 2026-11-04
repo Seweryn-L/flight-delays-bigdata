@@ -1,3 +1,6 @@
 pyspark==3.5.3
-confluent-kafka>=2.3
-paramiko==3.5.1
+confluent-kafka
+requests
+python-dotenv
+streamlit
+pandas

@@ -175,12 +175,31 @@ with tab_one:
 
 # ---------------------------------------------------------------- asystent
 with tab_ask:
-    st.subheader("Zapytaj asystenta")
-    q = st.text_input("Pytanie", placeholder="Dlaczego Chicago O'Hare (ORD) ma dziś opóźnienia?")
-    if st.button("Raport sytuacyjny"):
+    st.subheader("Asystent dyżurnego")
+    if "chat" not in st.session_state:
+        st.session_state.chat = []
+    hist = st.session_state.chat
+
+    def _answer(question: str) -> None:
         with st.spinner("Asystent czyta dane…"):
-            st.markdown(report())
-    if q:
-        with st.spinner("Asystent czyta dane…"):
-            st.markdown(ask(q))
+            reply = report() if question == "__raport__" else ask(question, hist)
+        label = "Raport sytuacyjny" if question == "__raport__" else question
+        hist.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
+
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Raport sytuacyjny", width="stretch"):
+        _answer("__raport__")
+    if c2.button("Które lotnisko jest teraz najbardziej zagrożone?", width="stretch"):
+        _answer("Które lotnisko jest teraz najbardziej zagrożone i dlaczego?")
+    if c3.button("Co się dzieje z anomaliami?", width="stretch"):
+        _answer("Jakie anomalie wykryto w ostatnich 2 godzinach i co one oznaczają?")
+    if q := st.chat_input("Zadaj pytanie, np. Dlaczego Chicago O'Hare (ORD) ma dziś opóźnienia?"):
+        _answer(q)
+
+    for m in hist:
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"])
+    if hist and st.button("Wyczyść rozmowę"):
+        st.session_state.chat = []
+        st.rerun()
     st.caption("Asystent tylko czyta dane i doradza. Decyzje podejmuje człowiek.")

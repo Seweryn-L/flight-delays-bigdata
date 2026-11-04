@@ -22,7 +22,8 @@ SYSTEM = (
     "(model z historii 2015, słaby sygnał, AUC ok. 0,63), a risk to prosty wskaźnik pogodowy 0-1. "
     "Lotniska nazywaj pełnymi nazwami z kodem w nawiasie, np. Chicago O'Hare (ORD). Typy anomalii: holding = krążenie w strefie oczekiwania, go_around = odejście na drugi krąg, "
     "departure_drop = spadek liczby odlotów. Podaj liczby, przyczynę (pogoda/anomalie) i trend. "
-    "Możesz zasugerować, na co zwrócić uwagę, ale decyzje podejmuje człowiek."
+    "Nie masz danych o pojedynczych rejsach ani prognozy na kolejne godziny, więc o to nie zgaduj: powiedz, czego nie wiesz. "
+    "Jeśli alert_age_min > 15, zaznacz, że dane są nieświeże. Możesz zasugerować, na co zwrócić uwagę, ale decyzje podejmuje człowiek."
 )
 
 TREND = {"rosnie": "rośnie", "spada": "spada", "stabilnie": "stabilnie"}
@@ -59,6 +60,8 @@ def _report(question: str) -> str:
         if tr.get("direction"):
             head += f", trend {TREND.get(tr['direction'], tr['direction'])}"
         lines.append(head)
+        if (st.get("alert_age_min") or 0) > 15:
+            lines.append(f"- ⚠ Dane nieświeże: ostatni alert sprzed {st['alert_age_min']} min")
         lines.append(f"- Ryzyko pogodowe: {al['risk']:.2f} ({level_name(al['level'])}, {reason_name(al['reason'])})")
         if w:
             lines.append(f"- Pogoda: porywy {w.get('wind_gusts_10m'):.0f} km/h, opady {w.get('precipitation'):.1f} mm, "
@@ -83,8 +86,8 @@ def _chat(messages: list[dict], tools: list[dict]) -> dict:
         return json.loads(r.read())["choices"][0]["message"]
 
 
-def _llm(question: str) -> str:
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+def _llm(question: str, history: list[dict] | None = None) -> str:
+    messages = [{"role": "system", "content": SYSTEM}, *(history or [])[-6:], {"role": "user", "content": question}]
     for _ in range(6):                                   # petla narzedzi: max 6 krokow
         msg = _chat(messages, openai_specs())
         messages.append(msg)
@@ -105,10 +108,11 @@ def report() -> str:
     return ask("Przygotuj krotki raport sytuacyjny dla wszystkich lotnisk: ranking, anomalie z ostatnich 2 godzin, co obserwowac.")
 
 
-def ask(question: str) -> str:
+def ask(question: str, history: list[dict] | None = None) -> str:
+    """history: poprzednie wiadomości [{"role": "user"|"assistant", "content": ...}] dla pytań uzupełniających."""
     if os.environ.get("LLM_API_KEY", "").strip():
         try:
-            return _llm(question)
+            return _llm(question, history)
         except Exception as e:
             return _report(question) + f"\n_(LLM niedostępny: {e})_"
     return _report(question)

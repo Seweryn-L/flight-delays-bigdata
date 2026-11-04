@@ -1,6 +1,8 @@
 """Narzedzia agenta: tylko odczyt wynikow systemu (alerts, anomalies, weather.current)."""
 from __future__ import annotations
 
+import time
+
 from common.data import AIRPORTS, read_topic
 
 
@@ -12,8 +14,10 @@ def airport_status(airport: str) -> dict:
     """Ostatni alert (ryzyko pogodowe + prawdopodobienstwo opoznienia z modelu) i pogoda."""
     alerts = _of(read_topic("alerts"), airport)
     weather = _of(read_topic("weather.current"), airport)
+    age = None if not alerts else max(0, int(time.time()) - int(alerts[-1]["ts"])) // 60
     return {"airport": airport,
             "alert": alerts[-1] if alerts else None,
+            "alert_age_min": age,                     # wiek ostatniego alertu w minutach
             "weather": weather[-1] if weather else None}
 
 

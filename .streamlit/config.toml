@@ -6,6 +6,10 @@ secondaryBackgroundColor = "#fff7ed"
 textColor = "#1c1917"
 font = "sans serif"
 
+[theme.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#fff7ed"
+
 [client]
 toolbarMode = "minimal"
 

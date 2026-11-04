@@ -3,7 +3,20 @@ from __future__ import annotations
 
 import time
 
-from common.data import AIRPORTS, read_topic
+from common.data import AIRPORTS
+from common.data import read_topic as _read_topic
+
+_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+def read_topic(topic: str, limit: int = 500) -> list[dict]:
+    """Odczyt z krótkim cache (10 s): jedno pytanie woła narzędzia dla 5 lotnisk, a źródłem jest baza lub Kafka."""
+    hit = _cache.get(topic)
+    if hit and time.monotonic() - hit[0] < 10:
+        return hit[1]
+    rows = _read_topic(topic, limit)
+    _cache[topic] = (time.monotonic(), rows)
+    return rows
 
 
 def _of(rows: list[dict], airport: str) -> list[dict]:
@@ -33,8 +46,10 @@ def risk_trend(airport: str, minutes: int = 120) -> dict:
     direction = None
     if change is not None:
         direction = "rosnie" if change > 0.03 else "spada" if change < -0.03 else "stabilnie"
+    vals = [r[key] for r in rows if r.get(key) is not None]
     return {"airport": airport, "metric": key, "points": len(rows), "from": first, "to": last,
-            "change": change, "direction": direction}
+            "change": change, "direction": direction,
+            "avg": round(sum(vals) / len(vals), 3) if vals else None}
 
 
 def recent_anomalies(airport: str, minutes: int = 120) -> list[dict]:

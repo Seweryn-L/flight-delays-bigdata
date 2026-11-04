@@ -1,92 +1,32 @@
 """agent.ask(question) -> str (markdown). Asystent dyżurnego: czyta wyniki systemu, doradza, nie decyduje.
 
-Z LLM_API_KEY (dowolne API zgodne z OpenAI) model sam wybiera narzedzia z agent/tools.py
-i odpowiada po polsku. Bez klucza dziala regulowy raport z tych samych narzedzi.
+Z LLM_API_KEY (dowolne API zgodne z OpenAI) model sam wybiera narzędzia z agent/tools.py i odpowiada
+po polsku. Bez klucza działa rozpoznawanie pytań z agent/fallback.py na tych samych narzędziach.
+Okno czasu (minutes) i wybrane lotniska podaje dashboard; w obu trybach wpływają na odpowiedź.
 """
 from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.request
 
-from common.text import airport_label, anomaly_name, detail_pl, level_name, reason_name
-from agent.tools import (AIRPORTS, airport_status, call, openai_specs, ranking,
-                         recent_anomalies, risk_trend)
+from agent import fallback
+from agent.tools import AIRPORTS, call, openai_specs
 
 SYSTEM = (
     "Jesteś asystentem dyżurnego centrum operacyjnego lotniska. Odpowiadasz po polsku, z polskimi znakami, "
     "zwięźle (maks. 8 zdań), w markdown (pogrubienia dla lotnisk i liczb, krótkie listy). "
     "Dane bierzesz WYŁĄCZNIE z narzędzi; jeśli narzędzie nic nie zwraca, napisz, że danych brak. "
     "delay_prob to prawdopodobieństwo, że typowy odlot z lotniska spóźni się o ponad 15 min "
-    "(model z historii 2015, słaby sygnał, AUC ok. 0,63), a risk to prosty wskaźnik pogodowy 0-1. "
-    "Lotniska nazywaj pełnymi nazwami z kodem w nawiasie, np. Chicago O'Hare (ORD). Typy anomalii: holding = krążenie w strefie oczekiwania, go_around = odejście na drugi krąg, "
+    "(model z historii 2015, słaby sygnał, AUC ok. 0,63), a risk to prosty wskaźnik pogodowy 0-1 "
+    "(porywy wiatru 50%, opady 30%, zachmurzenie 20%). "
+    "Lotniska nazywaj pełnymi nazwami z kodem w nawiasie, np. Chicago O'Hare (ORD). "
+    "Typy anomalii: holding = krążenie w strefie oczekiwania, go_around = odejście na drugi krąg, "
     "departure_drop = spadek liczby odlotów. Podaj liczby, przyczynę (pogoda/anomalie) i trend. "
     "Nie masz danych o pojedynczych rejsach ani prognozy na kolejne godziny, więc o to nie zgaduj: powiedz, czego nie wiesz. "
-    "Jeśli alert_age_min > 15, zaznacz, że dane są nieświeże. Możesz zasugerować, na co zwrócić uwagę, ale decyzje podejmuje człowiek."
+    "Jeśli alert_age_min > 15, zaznacz, że dane są nieświeże. "
+    "Możesz zasugerować, na co zwrócić uwagę, ale decyzje podejmuje człowiek."
 )
-
-TREND = {"rosnie": "rośnie", "spada": "spada", "stabilnie": "stabilnie"}
-
-
-def _minutes(q: str) -> int:
-    m = re.search(r"(\d+)\s*(min|godz|h)", q.lower())
-    if not m:
-        return 120
-    return int(m.group(1)) * (1 if m.group(2) == "min" else 60)
-
-
-def _pct(x) -> str:
-    return "brak" if x is None else f"{x * 100:.0f}%"
-
-
-def _report(question: str) -> str:
-    """Odpowiedź bez LLM (markdown): ranking + szczegóły dla pytanych lotnisk (domyślnie najgorszego)."""
-    rank = ranking()
-    if not rank:
-        return "Brak alertów w systemie. Sprawdź, czy działa strumień (`infra/stream.sh`)."
-    chosen = [a for a in AIRPORTS if a in question.upper()]
-    minutes = _minutes(question)
-    if "anomali" in question.lower() and not chosen:          # pytanie ogólne o anomalie
-        lines = [f"**Anomalie z ostatnich {minutes} min:**"]
-        for r in rank:
-            an = recent_anomalies(r["airport"], minutes)
-            if an:
-                kinds = ", ".join(f"{anomaly_name(k).lower()} ×{sum(1 for x in an if x['type'] == k)}"
-                                  for k in dict.fromkeys(x["type"] for x in an))
-                lines.append(f"- **{airport_label(r['airport'])}**: {kinds}")
-        if len(lines) == 1:
-            lines.append("- brak wykrytych anomalii")
-        lines += ["", "_Krążenie i odejścia na drugi krąg bywają skutkiem pogody lub zatłoczenia; "
-                      "szczegóły w zakładce Anomalie. Decyzję podejmuje dyżurny._"]
-        return "\n".join(lines)
-    chosen = chosen or [rank[0]["airport"]]
-    lines = ["**Ranking zagrożenia opóźnieniami:** "
-             + " · ".join(f"{airport_label(r['airport'])} {_pct(r['delay_prob'])}" for r in rank)]
-    for a in chosen:
-        st, tr, an = airport_status(a), risk_trend(a, minutes), recent_anomalies(a, minutes)
-        al, w = st["alert"], st["weather"]
-        lines.append("")
-        if not al:
-            lines.append(f"**{airport_label(a)}**: brak alertów.")
-            continue
-        head = f"**{airport_label(a)}**: szansa opóźnienia **{_pct(al.get('delay_prob'))}**"
-        if tr.get("direction"):
-            head += f", trend {TREND.get(tr['direction'], tr['direction'])}"
-        lines.append(head)
-        if (st.get("alert_age_min") or 0) > 15:
-            lines.append(f"- ⚠ Dane nieświeże: ostatni alert sprzed {st['alert_age_min']} min")
-        lines.append(f"- Wpływ pogody: {al['risk'] * 100:.0f}% ({level_name(al['level'])}; główny czynnik: {reason_name(al['reason'])})")
-        if w:
-            lines.append(f"- Pogoda: porywy {w.get('wind_gusts_10m'):.0f} km/h, opady {w.get('precipitation'):.1f} mm, "
-                         f"zachmurzenie {w.get('cloud_cover'):.0f}%")
-        if an:
-            lines.append(f"- Anomalie ({minutes} min): " + "; ".join(
-                f"{anomaly_name(x['type']).lower()} ({detail_pl(x['detail'])})" for x in an[-5:]))
-        else:
-            lines.append(f"- Anomalie ({minutes} min): brak")
-    lines += ["", "_To podpowiedź z danych, decyzję podejmuje dyżurny._"]
-    return "\n".join(lines)
 
 
 def _chat(messages: list[dict], tools: list[dict]) -> dict:
@@ -100,75 +40,65 @@ def _chat(messages: list[dict], tools: list[dict]) -> dict:
         return json.loads(r.read())["choices"][0]["message"]
 
 
-def _llm(question: str, history: list[dict] | None = None) -> str:
-    messages = [{"role": "system", "content": SYSTEM}, *(history or [])[-6:], {"role": "user", "content": question}]
-    for _ in range(6):                                   # petla narzedzi: max 6 krokow
+def _llm(question: str, history: list[dict], minutes: int, airports: tuple) -> str:
+    context = (f"Kontekst z panelu użytkownika: okno analizy {fallback.window_label(minutes)} ({minutes} min), "
+               f"wybrane lotniska: {', '.join(airports)}. Używaj minutes={minutes} w narzędziach, "
+               "chyba że użytkownik poda inne okno, i nie omawiaj lotnisk spoza wyboru, chyba że o nie zapyta.")
+    messages = [{"role": "system", "content": SYSTEM + " " + context},
+                *history[-6:], {"role": "user", "content": question}]
+    for _ in range(6):                                   # pętla narzędzi: maks. 6 kroków
         msg = _chat(messages, openai_specs())
         messages.append(msg)
         if not msg.get("tool_calls"):
             return (msg.get("content") or "").strip()
         for tc in msg["tool_calls"]:
+            name = tc["function"]["name"]
             try:
-                result = call(tc["function"]["name"], json.loads(tc["function"]["arguments"] or "{}"))
-            except Exception as e:                       # zly argument od modelu nie przerywa rozmowy
+                args = json.loads(tc["function"]["arguments"] or "{}")
+                if name in ("risk_trend", "recent_anomalies"):
+                    args.setdefault("minutes", minutes)
+                result = call(name, args)
+                if name == "ranking":
+                    result = [r for r in result if r["airport"] in airports]
+            except Exception as e:                       # zły argument od modelu nie przerywa rozmowy
                 result = {"error": str(e)}
             messages.append({"role": "tool", "tool_call_id": tc["id"],
                              "content": json.dumps(result, ensure_ascii=False)})
-    return _report(question)
+    return fallback.answer(question, minutes, airports)
 
 
-def _full_report(minutes: int = 120) -> str:
-    """Raport bez LLM: jedna pozycja na każde lotnisko (szansa, pogoda, trend, anomalie) i wnioski."""
-    rank = ranking()
-    if not rank:
-        return "Brak alertów w systemie. Sprawdź, czy działa strumień (`infra/stream.sh`)."
-    lines = [f"**Raport sytuacyjny** (anomalie z ostatnich {minutes} min)", ""]
-    total = 0
-    for r in rank:
-        a = r["airport"]
-        st, tr, an = airport_status(a), risk_trend(a, minutes), recent_anomalies(a, minutes)
-        total += len(an)
-        al, w = st["alert"], st["weather"]
-        trend = TREND.get(tr.get("direction"), "brak danych o trendzie")
-        line = (f"- **{airport_label(a)}**: szansa opóźnienia **{_pct(al.get('delay_prob'))}** (trend: {trend}), "
-                f"pogoda: {level_name(al['level'])}")
-        if w:
-            line += f" (porywy {w.get('wind_gusts_10m'):.0f} km/h, opady {w.get('precipitation'):.1f} mm)"
-        if an:
-            kinds = ", ".join(anomaly_name(k).lower() for k in dict.fromkeys(x["type"] for x in an))
-            line += f"; anomalie: {len(an)} ({kinds})"
-        lines.append(line)
-    top, hard = rank[0], [r for r in rank if r["level"] != "low"]
-    lines += ["", "**Na co zwrócić uwagę:**",
-              f"- Najwyższa szansa opóźnienia: {airport_label(top['airport'])} ({_pct(top['delay_prob'])}).",
-              "- Trudna pogoda: " + (", ".join(airport_label(r["airport"]) for r in hard) if hard else "nigdzie") + ".",
-              f"- Wykryte anomalie łącznie: {total}.",
-              "", "_To podpowiedź z danych, decyzję podejmuje dyżurny._"]
-    return "\n".join(lines)
-
-
-def report() -> str:
-    """Poranny raport sytuacyjny: LLM z narzędziami albo gotowy raport z danych."""
-    if os.environ.get("LLM_API_KEY", "").strip():
-        return ask("Przygotuj krótki raport sytuacyjny dla wszystkich lotnisk: ranking, "
-                   "anomalie z ostatnich 2 godzin, na co zwrócić uwagę.")
-    return _full_report()
-
-
-def ask(question: str, history: list[dict] | None = None) -> str:
-    """history: poprzednie wiadomości [{"role": "user"|"assistant", "content": ...}] dla pytań uzupełniających."""
+def ask(question: str, history: list[dict] | None = None, minutes: int = 120, airports=AIRPORTS) -> str:
+    """history: poprzednie wiadomości [{"role": "user"|"assistant", "content": ...}] dla pytań uzupełniających.
+    minutes: okno analizy (z panelu bocznego dashboardu), airports: wybrane lotniska."""
+    airports = tuple(airports) or AIRPORTS
     if os.environ.get("LLM_API_KEY", "").strip():
         try:
-            return _llm(question, history)
+            return _llm(question, history or [], fallback.minutes_in(question, minutes), airports)
         except Exception as e:
-            return _report(question) + f"\n_(LLM niedostępny: {e})_"
-    return _report(question)
+            return fallback.answer(question, minutes, airports) + f"\n\n_(LLM niedostępny: {e})_"
+    return fallback.answer(question, minutes, airports)
+
+
+def report(minutes: int = 120, airports=AIRPORTS) -> str:
+    """Raport sytuacyjny: LLM z narzędziami albo gotowy raport z danych."""
+    airports = tuple(airports) or AIRPORTS
+    if os.environ.get("LLM_API_KEY", "").strip():
+        return ask("Przygotuj krótki raport sytuacyjny dla wybranych lotnisk: ranking, anomalie z wybranego okna, "
+                   "na co zwrócić uwagę.", None, minutes, airports)
+    return fallback.full_report(minutes, airports)
 
 
 def main() -> None:
-    import sys
-    args = sys.argv[1:]
-    print(report() if args == ["--raport"] else ask(" ".join(args).strip() or "Co jest dziś zagrożone?"))
+    import argparse
+    ap = argparse.ArgumentParser(description="Asystent dyżurnego")
+    ap.add_argument("question", nargs="*")
+    ap.add_argument("--raport", action="store_true", help="raport sytuacyjny")
+    ap.add_argument("--minutes", type=int, default=120, help="okno analizy w minutach")
+    a = ap.parse_args()
+    if a.raport:
+        print(report(a.minutes))
+    else:
+        print(ask(" ".join(a.question).strip() or "Co jest dziś zagrożone?", minutes=a.minutes))
 
 
 if __name__ == "__main__":

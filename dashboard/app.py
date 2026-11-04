@@ -197,17 +197,20 @@ with tab_ask:
         st.session_state.chat = []
     hist = st.session_state.chat
 
+    minutes = hours * 60                     # okno z panelu bocznego trafia do agenta
+    st.caption(f"Asystent analizuje ostatnie {hours} h dla wybranych lotnisk "
+               f"({', '.join(chosen)}). Zmienisz to w panelu bocznym.")
+
     def _answer(question: str) -> None:
         with st.spinner("Asystent czyta dane…"):
-            if question == "__raport__":
-                reply = report()
-            else:
-                try:
-                    reply = ask(question, hist)
-                except TypeError:          # stary moduł agenta w pamięci procesu: bez historii
-                    reply = ask(question)
+            try:
+                reply = (report(minutes, chosen) if question == "__raport__"
+                         else ask(question, hist, minutes, chosen))
+            except TypeError:              # stary moduł agenta w pamięci procesu: bez okna i historii
+                reply = report() if question == "__raport__" else ask(question)
         label = "Raport sytuacyjny" if question == "__raport__" else question
-        hist.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
+        hist.extend([{"role": "user", "content": f"{label}  \n_(okno: {hours} h)_"},
+                     {"role": "assistant", "content": reply}])
 
     c1, c2, c3 = st.columns(3)
     if c1.button("Raport sytuacyjny", width="stretch"):
@@ -215,7 +218,7 @@ with tab_ask:
     if c2.button("Które lotnisko jest teraz najbardziej zagrożone?", width="stretch"):
         _answer("Które lotnisko jest teraz najbardziej zagrożone i dlaczego?")
     if c3.button("Co się dzieje z anomaliami?", width="stretch"):
-        _answer("Jakie anomalie wykryto w ostatnich 2 godzinach i co one oznaczają?")
+        _answer("Jakie anomalie wykryto i co one oznaczają?")
     if q := st.chat_input("Zadaj pytanie, np. Dlaczego Chicago O'Hare (ORD) ma dziś opóźnienia?"):
         _answer(q)
 

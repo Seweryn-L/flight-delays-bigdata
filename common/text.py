@@ -17,7 +17,8 @@ REASON_NAMES = {"spokojnie": "brak istotnych czynników", "porywy wiatru": "pory
                 "zachmurzenie": "zachmurzenie"}
 
 _DETAIL = (
-    ("okrazen", "okrążeń"), ("odlotow", "odlotów"), ("zejscie", "zejście"),
+    ("okrazen", "okrążeń"), ("krazenie", "krążenie"), ("drugi krag", "drugi krąg"),
+    ("odlotow", "odlotów"), ("zejscie", "zejście"),
     ("wznoszenie", "wznoszenie"), ("oczekiwane", "oczekiwane"), ("samolotow", "samolotów"),
 )
 

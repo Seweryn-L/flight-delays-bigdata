@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 
+from common import data as _data  # noqa: F401  (wczytuje .env z PG_DSN)
+
 TABLES = {  # temat Kafki -> (tabela, kolumny)
     "alerts": ("alerts", ["ts", "airport", "risk", "level", "reason", "aircraft", "delay_prob"]),
     "anomalies": ("anomalies", ["ts", "airport", "type", "icao24", "detail"]),

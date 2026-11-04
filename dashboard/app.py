@@ -190,7 +190,7 @@ with tab_one:
         c2.metric("Opady", f"{w['precipitation']:.1f} mm")
         c3.metric("Zachmurzenie", f"{w['cloud_cover']:.0f}%")
 
-# ---------------------------------------------------------------- asystent (okno modalne)
+# ---------------------------------------------------------------- asystent (panel na stronie)
 if "chat" not in st.session_state:
     st.session_state.chat = []
 hist = st.session_state.chat
@@ -209,10 +209,10 @@ def _answer(question: str) -> None:
                  {"role": "assistant", "content": reply}])
 
 
-@st.dialog("Asystent dyżurnego", width="large")
-def assistant_dialog():
+@st.fragment                                  # interakcje odświeżają tylko panel, strona się nie przewija
+def assistant_panel():
     st.caption(f"Analizuję ostatnie {hours} h dla: {', '.join(chosen)}. Zakres zmienisz w panelu bocznym.")
-    messages = st.container(height=430, border=False)     # przewijana rozmowa, pole pytania zawsze pod nią
+    messages = st.container(height=460, border=True)      # okno rozmowy; pole pytania jest tuż pod nim
 
     pending = None
     c1, c2, c3 = st.columns(3)
@@ -246,9 +246,4 @@ def assistant_dialog():
 
 with tab_ask:
     st.subheader("Asystent dyżurnego")
-    st.write("Zapytaj o zagrożenie lotnisk, przyczyny opóźnień, anomalie, pogodę lub poproś o raport. "
-             "Rozmowa otwiera się w osobnym oknie, więc pole pytania jest zawsze na widoku.")
-    if st.button("Otwórz asystenta", type="primary"):
-        assistant_dialog()
-    if hist:
-        st.caption(f"Ostatnie pytanie: {hist[-2]['content'].splitlines()[0]}")
+    assistant_panel()

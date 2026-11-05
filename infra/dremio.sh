@@ -49,7 +49,11 @@ stop)   "$BASE/current/bin/dremio" stop ;;
 status) "$BASE/current/bin/dremio" status || true
         curl -s -o /dev/null -w "UI http %{http_code}\n" --max-time 5 http://localhost:9047 || echo "UI nie odpowiada" ;;
 setup)
-  [ -f .env ] && { set -a; . ./.env; set +a; }
+  # z .env bierzemy tylko haslo (reszta pliku moze nie byc poprawnym kodem powloki)
+  if [ -z "${DREMIO_PASSWORD:-}" ] && [ -f .env ]; then
+    DREMIO_PASSWORD="$(grep -E '^DREMIO_PASSWORD=' .env | tail -1 | cut -d= -f2- | tr -d '\"'"'"'')"
+    export DREMIO_PASSWORD
+  fi
   : "${DREMIO_PASSWORD:?ustaw DREMIO_PASSWORD w .env (min. 8 znakow, litera i cyfra)}"
   python3 infra/dremio_setup.py ;;
 *) echo "uzycie: $0 install | start | stop | status | setup"; exit 1 ;;

@@ -40,7 +40,7 @@ PHYSICAL = [
 
 # widoki w spaces; zapytania na wynikowych kolumnach (patrz batch/train.py)
 VIEWS = [
-    ("bronze", "flights", f'SELECT * FROM "{SOURCE}".bronze.flights."flights.csv"'),
+    ("bronze", "flights", f'SELECT * FROM "{SOURCE}".bronze.flights."flights.parquet"'),
     ("bronze", "weather_hourly", f'SELECT * FROM "{SOURCE}".bronze.weather."weather_hourly.csv"'),
     ("silver", "flights_weather", f'SELECT * FROM "{SOURCE}".silver.flights_weather'),
     (

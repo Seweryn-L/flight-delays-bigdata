@@ -49,13 +49,18 @@ from pyspark.ml.feature import OneHotEncoder, StringIndexer, VectorAssembler
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+sys.path.insert(0, str(ROOT))
+from common import lake  # noqa: E402
+
+# warstwy medallion na HDFS: bronze (surowe) -> silver (polaczone) -> gold (produkty), patrz common/lake.py
 HDFS_PATHS = {
-    "flights": "/data/raw/flights/flights.csv",
-    "weather": "/data/raw/weather",
-    "curated": "/data/curated/flights_weather",
-    "baseline": "/data/curated/baseline",
-    "model": "/models/delay_gbt",
-    "metrics": "/data/metrics/metrics.json",
+    "flights": f"{lake.BRONZE_FLIGHTS}/flights.csv",
+    "weather": lake.BRONZE_WEATHER,
+    "curated": lake.SILVER_FLIGHTS_WEATHER,
+    "baseline": lake.GOLD_BASELINE,
+    "gold_delay": lake.GOLD_DELAY_BY_AIRPORT_MONTH,
+    "model": lake.MODEL,
+    "metrics": lake.METRICS,
 }
 
 KAGGLE_COLUMNS = {
@@ -106,7 +111,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def is_remote(path: str) -> bool:
-    return path.startswith(("hdfs:", "/data/", "/models", "/dev/", "/checkpoints"))
+    return path.startswith(("hdfs:", "/data/", "/lake/", "/models", "/dev/", "/checkpoints"))
 
 
 def to_spark_path(path: str) -> str:
@@ -171,12 +176,12 @@ def resolve_flights(spark: SparkSession, local: bool, given: str) -> str:
                 return str(candidate)
         raise SystemExit(f"Brak flights.csv albo flights.parquet w {folder}. Uruchom batch/fetch_data.py.")
     for candidate in (
-        "/data/raw/flights/flights.csv",
-        "/data/raw/flights/flights.parquet",
+        f"{lake.BRONZE_FLIGHTS}/flights.csv",
+        f"{lake.BRONZE_FLIGHTS}/flights.parquet",
     ):
         if hdfs_exists(spark, candidate):
             return candidate
-    raise SystemExit("Na HDFS nie ma /data/raw/flights/flights.csv ani flights.parquet.")
+    raise SystemExit(f"Na HDFS nie ma {lake.BRONZE_FLIGHTS}/flights.csv ani flights.parquet.")
 
 
 def rename_kaggle(df: DataFrame) -> DataFrame:
@@ -503,6 +508,15 @@ def main() -> None:
     baseline_writer = baseline_df.coalesce(1).write.mode("overwrite")
     baseline_target = to_spark_path(baseline) if not is_remote(baseline) else baseline
     baseline_writer.json(baseline_target)
+
+    # gold: agregat pod raport (opoznienia per lotnisko i miesiac); tylko na HDFS, lokalnie niepotrzebny
+    if not args.local:
+        delay_by_month = joined.groupBy("airport", "month").agg(
+            F.count("*").alias("departures"),
+            F.avg("departure_delay").alias("mean_departure_delay"),
+            F.avg("delayed").alias("delayed_share"),
+        )
+        delay_by_month.write.mode("overwrite").parquet(HDFS_PATHS["gold_delay"])
 
     model_target = to_spark_path(model_path) if not is_remote(model_path) else model_path
     model.write().overwrite().save(model_target)

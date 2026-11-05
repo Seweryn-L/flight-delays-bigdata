@@ -11,29 +11,29 @@ export SPARK_HOME="${SPARK_HOME:-$HOME/cluster/spark}"
 export HADOOP_CONF_DIR="${HADOOP_CONF_DIR:-$HADOOP_HOME/etc/hadoop}"
 export PYSPARK_PYTHON="${PYSPARK_PYTHON:-python3}"
 
-"$HDFS" dfs -mkdir -p /data/raw/flights /data/raw/weather /data/curated /models /data/metrics
+"$HDFS" dfs -mkdir -p /lake/bronze/flights /lake/bronze/weather /lake/silver /lake/gold /models /data/metrics
 
 if [[ -f data/raw/flights/flights.csv ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/flights.csv /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/flights.csv /lake/bronze/flights/
 elif [[ -f data/raw/flights/flights.parquet ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/flights.parquet /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/flights.parquet /lake/bronze/flights/
 else
   echo "Brak flights.csv i flights.parquet" >&2
   exit 1
 fi
 if [[ -f data/raw/flights/airports.csv ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/airports.csv /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/airports.csv /lake/bronze/flights/
 elif [[ -f data/raw/flights/airports.parquet ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/airports.parquet /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/airports.parquet /lake/bronze/flights/
 fi
 if [[ -f data/raw/flights/airlines.csv ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/airlines.csv /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/airlines.csv /lake/bronze/flights/
 elif [[ -f data/raw/flights/airlines.parquet ]]; then
-  "$HDFS" dfs -put -f data/raw/flights/airlines.parquet /data/raw/flights/
+  "$HDFS" dfs -put -f data/raw/flights/airlines.parquet /lake/bronze/flights/
 fi
-"$HDFS" dfs -put -f data/raw/weather/weather_*.json /data/raw/weather/
+"$HDFS" dfs -put -f data/raw/weather/weather_*.json /lake/bronze/weather/
 if [[ -f data/raw/weather/weather_hourly.csv ]]; then
-  "$HDFS" dfs -put -f data/raw/weather/weather_hourly.csv /data/raw/weather/
+  "$HDFS" dfs -put -f data/raw/weather/weather_hourly.csv /lake/bronze/weather/
 fi
 "$HDFS" dfsadmin -report | grep -E "Live datanodes"
 VENV="$HOME/venv-train"

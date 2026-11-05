@@ -9,7 +9,7 @@ Reguly (progi na gorze pliku, do dostrojenia na danych):
   holding         - krazenie: suma zmian true_track > 300 stopni w 10 min, nisko, w powietrzu
   go_around       - drugi krag: zejscie ponizej ~300 m nad lotniskiem, potem dodatni vertical_rate
   departure_drop  - spadek odlotow w oknie 15 min wzgledem WLASNEJ mediany z historii. Normy z wsadu
-                    (/data/curated/baseline) daja tylko KSZTALT doby (godzina x dzien tygodnia),
+                    (/lake/gold/baseline) daja tylko KSZTALT doby (godzina x dzien tygodnia),
                     poziom liczy sie z danych OpenSky, bo OpenSky widzi tylko czesc samolotow.
 Dane pogodowe z `weather.current` dopisuja do opisu anomalii kontekst (porywy, opady).
 
@@ -17,7 +17,7 @@ Uzycie (z katalogu glownego repo):
   python anomalies/detector.py --file out/opensky.jsonl --weather out/weather.jsonl     # offline
   python anomalies/detector.py --kafka                      # opensky.states, weather.current -> anomalies
   python anomalies/detector.py --kafka --prefix dev-        # to samo na tematach testowych dev-*
-  dodatkowo: --baseline out/baseline.jsonl                  # normy z wsadu (hdfs dfs -getmerge /data/curated/baseline ...)
+  dodatkowo: --baseline out/baseline.jsonl                  # normy z wsadu (hdfs dfs -getmerge /lake/gold/baseline ...)
 """
 import argparse
 import json

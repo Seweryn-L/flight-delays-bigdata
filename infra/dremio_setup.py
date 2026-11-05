@@ -75,9 +75,11 @@ def call(method: str, path: str, body: dict | None = None, auth: bool = True, ok
             raw = resp.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as err:
-        if ok_missing and err.code in (404, 409):
+        text = err.read().decode()
+        # brak pliku w zrodle HDFS Dremio zglasza jako 500 z FileNotFoundException
+        if ok_missing and (err.code in (404, 409) or "FileNotFoundException" in text):
             return None
-        sys.exit(f"{method} {path} -> HTTP {err.code}: {err.read().decode()[:400]}")
+        sys.exit(f"{method} {path} -> HTTP {err.code}: {text[:400]}")
 
 
 def wait_for_ui() -> None:

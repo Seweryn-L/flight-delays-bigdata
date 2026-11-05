@@ -19,6 +19,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 URL = os.environ.get("DREMIO_URL", "http://localhost:9047").rstrip("/")
@@ -146,8 +147,9 @@ def promote_datasets() -> None:
         if fmt == "Text":
             fmt_body.update({"fieldDelimiter": ",", "extractHeader": True, "skipFirstLine": False,
                              "lineDelimiter": "\n", "quote": '"', "comment": "#", "escape": '"'})
-        call("POST", f"/api/v3/catalog/{entry['id'].replace('/', '%2F')}",
-             {"entityType": "dataset", "path": entry["path"], "format": fmt_body})
+        call("POST", f"/api/v3/catalog/{urllib.parse.quote(entry['id'], safe='')}",
+             {"entityType": "dataset", "id": entry["id"], "path": entry["path"],
+              "type": "PHYSICAL_DATASET", "format": fmt_body})
         print(f"dataset: {folder} ({fmt})")
 
 

@@ -52,11 +52,16 @@ VIEWS = [
         f'FROM "{SOURCE}".silver.flights_weather GROUP BY airport',
     ),
     ("gold", "baseline", f'SELECT * FROM "{SOURCE}".gold.baseline'),
-    ("gold", "delay_by_airport_month", f'SELECT * FROM "{SOURCE}".gold.delay_by_airport_month'),
+    (
+        "gold",
+        "delay_by_airport_month",
+        'SELECT airport, "month", COUNT(*) AS departures, AVG(CAST(delayed AS DOUBLE)) AS delayed_share '
+        f'FROM "{SOURCE}".silver.flights_weather GROUP BY airport, "month"',
+    ),
     (
         "gold",
         "worst_hours",
-        'SELECT airport, hour, day_of_week, departures, mean_departure_delay '
+        'SELECT airport, "hour", day_of_week, departures, mean_departure_delay '
         f'FROM "{SOURCE}".gold.baseline WHERE departures >= 50 ORDER BY mean_departure_delay DESC',
     ),
 ]

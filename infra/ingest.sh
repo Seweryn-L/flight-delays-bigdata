@@ -12,7 +12,7 @@ start)
   [ -f credentials.json ] || [ -f .env ] || echo "UWAGA: brak danych OpenSky (credentials.json lub .env), poleci anonimowo"
   BASE=""
   if [ ! -s out/baseline.jsonl ] && [ -x "$HOME/cluster/hadoop/bin/hdfs" ]; then
-    "$HOME/cluster/hadoop/bin/hdfs" dfs -getmerge /data/curated/baseline out/baseline.jsonl 2>/dev/null || true
+    "$HOME/cluster/hadoop/bin/hdfs" dfs -getmerge /lake/gold/baseline out/baseline.jsonl 2>/dev/null || true
   fi
   [ -s out/baseline.jsonl ] && BASE="--baseline out/baseline.jsonl"
   export KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-n1:9092,n2:9092,n3:9092}"

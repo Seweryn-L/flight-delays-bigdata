@@ -8,7 +8,7 @@ Z historii lotow i pogody uczymy model, kiedy pogoda opoznia odloty. Na zywo lic
     OpenSky + Open-Meteo --> [producers] --> Kafka: opensky.states, weather.current
                                                   |-> [anomalies] --> Kafka: anomalies
                                                   |-> [streaming + model] --> Kafka: alerts
-    DOT 2015 + pogoda archiwalna --> [batch] --> HDFS /models/delay_gbt (model), /data/curated/baseline (normy)
+    DOT 2015 + pogoda archiwalna --> [batch] --> HDFS /models/delay_gbt (model), /lake/gold/baseline (normy)
     Kafka: alerts, anomalies, weather.current --> [dashboard] + [agent]
 
 ## Moduly
@@ -25,7 +25,7 @@ Z historii lotow i pogody uczymy model, kiedy pogoda opoznia odloty. Na zywo lic
 | dashboard/ | Streamlit: 4 wizualizacje i pole pytania do agenta |
 | storage/ | zapis alertow, anomalii i pogody z Kafki do PostgreSQL (historia) |
 | common/ | wspolny odczyt danych (PostgreSQL, Kafka lub demo) |
-| docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu) |
+| docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu), MEDALLION.md (warstwy bronze/silver/gold) |
 
 ## Klaster (n1-n5, instalacja bezposrednia, bez Dockera)
 
@@ -47,6 +47,7 @@ Repo sklonowane na kazdej maszynie, ktora cos uruchamia (n1, n4, n5). Opcjonalny
 | 5. dane na zywo | n4 | `infra/ingest.sh start` (stop: `stop`, kontrola: `status`) |
 | 5b. baza (raz) | n5 | `infra/db_setup.sh` (sudo), potem wpisz `PG_DSN=...` do `.env` na n4 i n5 |
 | 6. dashboard | n5 | `infra/dashboard.sh` -> http://n5:8501 |
+| 7. warstwy na zywo | n1 | `infra/lake_stream.sh` (w tmux): Kafka -> bronze/silver/gold w HDFS -> PostgreSQL, patrz `docs/MEDALLION.md` |
 
 Bez klastra (demo): `pip install -r requirements.txt && python -m common.demo_data && streamlit run dashboard/app.py`.
 Asystent: `python -m agent "Dlaczego ORD ma opoznienia?"`.

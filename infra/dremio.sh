@@ -16,7 +16,10 @@ install)
   [ -d "$JH" ] || { echo "brak javy w $JH (ustaw JAVA_HOME)"; exit 1; }
   mkdir -p "$BASE" "$HOME/dl"
   if [ ! -x "$BASE/current/bin/dremio" ]; then
-    [ -s "$HOME/dl/dremio.tar.gz" ] || curl -fL --progress-bar -o "$HOME/dl/dremio.tar.gz" "$URL"
+    if [ ! -s "$HOME/dl/dremio.tar.gz" ]; then
+      curl -fL --progress-bar -o "$HOME/dl/dremio.tar.gz.part" "$URL"
+      mv "$HOME/dl/dremio.tar.gz.part" "$HOME/dl/dremio.tar.gz"
+    fi
     gzip -t "$HOME/dl/dremio.tar.gz"
     tar xzf "$HOME/dl/dremio.tar.gz" -C "$BASE"
     ln -sfn "$BASE/$(ls -1 "$BASE" | grep '^dremio-community' | sort | tail -1)" "$BASE/current"

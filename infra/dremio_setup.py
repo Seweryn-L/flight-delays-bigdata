@@ -30,8 +30,8 @@ SOURCE = "lake"
 
 # (folder w HDFS pod /lake, format) -> dataset fizyczny w zrodle
 PHYSICAL = [
-    ("bronze/flights/flights.csv", "Text"),          # pliki o roznych schematach: kazdy osobno
-    ("bronze/flights/airports.csv", "Text"),
+    ("bronze/flights/flights.parquet", "Parquet"),   # na klastrze loty sa w parquet (patrz lake_migrate.sh)
+    ("bronze/flights/flights.csv", "Text"),          # gdyby ktos wgral csv
     ("bronze/weather/weather_hourly.csv", "Text"),   # pliki .json zostaja surowe, bez datasetu
     ("silver/flights_weather", "Parquet"),
     ("gold/baseline", "JSON"),

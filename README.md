@@ -25,7 +25,7 @@ Z historii lotow i pogody uczymy model, kiedy pogoda opoznia odloty. Na zywo lic
 | dashboard/ | Streamlit: 4 wizualizacje i pole pytania do agenta |
 | storage/ | zapis alertow, anomalii i pogody z Kafki do PostgreSQL (historia) |
 | common/ | wspolny odczyt danych (PostgreSQL, Kafka lub demo) |
-| docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu), MEDALLION.md (warstwy bronze/silver/gold + Dremio) |
+| docs/ | MODEL.md (wyniki modelu), ZARZAD.md (opis bez zargonu), MEDALLION.md (warstwy bronze/silver/gold) |
 
 ## Klaster (n1-n5, instalacja bezposrednia, bez Dockera)
 
@@ -47,7 +47,7 @@ Repo sklonowane na kazdej maszynie, ktora cos uruchamia (n1, n4, n5). Opcjonalny
 | 5. dane na zywo | n4 | `infra/ingest.sh start` (stop: `stop`, kontrola: `status`) |
 | 5b. baza (raz) | n5 | `infra/db_setup.sh` (sudo), potem wpisz `PG_DSN=...` do `.env` na n4 i n5 |
 | 6. dashboard | n5 | `infra/dashboard.sh` -> http://n5:8501 |
-| 7. Web UI jeziora (Dremio) | n5 | `infra/dremio.sh install`, `start`, `setup` -> http://n5:9047, patrz `docs/MEDALLION.md` |
+| 7. warstwy na zywo | n1 | `infra/lake_stream.sh` (w tmux): Kafka -> bronze/silver/gold w HDFS -> PostgreSQL, patrz `docs/MEDALLION.md` |
 
 Bez klastra (demo): `pip install -r requirements.txt && python -m common.demo_data && streamlit run dashboard/app.py`.
 Asystent: `python -m agent "Dlaczego ORD ma opoznienia?"`.

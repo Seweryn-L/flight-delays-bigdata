@@ -17,7 +17,7 @@ Job Spark Structured Streaming [streaming/lake_stream.py](../streaming/lake_stre
 
 Parquet, partycje po dacie (`ingest_date`). Zapis do PostgreSQL pomija duplikaty, wiec dziala rownolegle ze starym
 `storage/to_postgres.py` (Kafka -> PostgreSQL); po sprawdzeniu mozna go zatrzymac (`infra/ingest.sh`, sesja `pgsink`).
-Gold `airport_activity` pojawia sie z opoznieniem ok. 10 minut (okno zamykane watermarkiem).
+Gold `airport_activity` pojawia sie z opoznieniem ok. 20 minut (okno zamykane watermarkiem).
 
 ## Historia (wsad): `infra/train.sh`
 

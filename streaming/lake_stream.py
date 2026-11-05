@@ -101,8 +101,9 @@ GOLD = {"alerts": gold_alerts, "anomalies": gold_anomalies, "weather.current": g
 
 
 def airport_activity(states: DataFrame) -> DataFrame:
-    """gold: samoloty na lotnisku w oknach 5 min (okno wychodzi po zamknieciu watermarkiem, ok. 10 min opoznienia)"""
-    return (states.withWatermark("event_time", "5 minutes")
+    """gold: samoloty na lotnisku w oknach 5 min. Watermark (15 min) jest juz ustawiony w silver_frame,
+    drugiego nie wolno ustawiac; okno trafia do pliku po jego zamknieciu, ok. 20 min po starcie okna."""
+    return (states
             .groupBy(F.window("event_time", "5 minutes"), "airport")
             .agg(F.approx_count_distinct("icao24").alias("aircraft"),
                  F.approx_count_distinct(F.when(~F.col("on_ground"), F.col("icao24"))).alias("airborne"),
